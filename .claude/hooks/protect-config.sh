@@ -50,8 +50,10 @@ case "$path" in
   # (docs/reviews/0005, J-6; plan 0005, D-24). Everything Claude Code reads
   # from .claude/ (agents, rules, workflows and the rest) and the MCP
   # servers of the project in .mcp.json are covered too (plan 0005, D-47,
-  # N-2; docs/reviews/0006).
-  */.claude/*|*/.mcp.json|*/.github/workflows/*|*/.github/dependabot.yml|*/AGENTS.md|*/CLAUDE.md|*/.agents/skills/*)
+  # N-2; docs/reviews/0006). The rules moved out of AGENTS.md into
+  # agent-procedures.md and release.md are kept as AGENTS.md is (plan 0008,
+  # review M-1).
+  */.claude/*|*/.mcp.json|*/.github/workflows/*|*/.github/dependabot.yml|*/AGENTS.md|*/CLAUDE.md|*/.agents/skills/*|*/docs/development/agent-procedures.md|*/docs/development/release.md)
     ask "セキュリティに関わる設定を変更しようとしています: $path。ユーザーの承認が必要です(AGENTS.mdのセキュリティ)。"
     ;;
 esac

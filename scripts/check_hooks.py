@@ -135,6 +135,11 @@ SAMPLES = {
         ({"hook_event_name": "PreToolUse", "tool_name": "Write", "tool_input": {"file_path": ".claude/agents/reviewer.md"}}, "ask"),
         ({"hook_event_name": "PreToolUse", "tool_name": "Write", "tool_input": {"file_path": ".mcp.json"}}, "ask"),
         ({"hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_input": {"file_path": "docs/mcp.json.md"}}, None),
+        # Plan 0008 (review M-1): the rules moved out of AGENTS.md are kept
+        # as AGENTS.md is; the other documents of docs/development/ are not.
+        ({"hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_input": {"file_path": "docs/development/agent-procedures.md"}}, "ask"),
+        ({"hook_event_name": "PreToolUse", "tool_name": "Write", "tool_input": {"file_path": "docs/development/release.md"}}, "ask"),
+        ({"hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_input": {"file_path": "docs/development/onboarding.md"}}, None),
     ],
     ".claude/hooks/require-japanese-description.sh": [
         ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "ls", "description": "List files"}}, "deny"),
