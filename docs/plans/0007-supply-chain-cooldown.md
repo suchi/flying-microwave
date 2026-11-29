@@ -1,6 +1,6 @@
 # 0007: 外部から取り込むものすべてに、公開から7日の待ち(cooldown)をかける
 
-- ステータス: 合意済み(2026-11-27。メンテナーが案のとおりと判断した)
+- ステータス: 完了(2026-11-28にPR #113でマージした。合意は2026-11-27で、メンテナーが案のとおりと判断した)
 - 日付: 2026-11-27
 - 関連: AGENTS.mdの「セキュリティ」(公開から7日以上たった版だけを使う)、[incident 0007](../incidents/0007-dependencies-inside-cooldown.md)、[ADR-0001](../adr/0001-use-rust.md)、`.github/dependabot.yml`、`scripts/check_publish_age.py`
 
@@ -36,6 +36,7 @@ GitHub Actionsのワークフローのロックファイル(`gh actions-lock`の
 - D-6: `scripts/check_stdlib_only.py`の範囲。Pythonのファイルは許可の一覧で確かめ、ワークフローとフックは、Pythonの起動の形だけを許可の一覧で確かめる。シェルのそのほかの中身は、それらのファイルの変更に要るメンテナーの承認と本格的なレビューに頼る(PRの前のレビューの指摘M-1を受けて決めた。[ADR-0030](../adr/0030-cooldown-on-everything-brought-in.md)の「決定」)。
 - D-7: `scripts/check_stdlib_only.py`の目的は、外部のパッケージにうっかり頼ることを防ぐこととする。わざと書かれた抜け道(Pythonの名前の解決、許可したプログラムの引数、`unittest`がモジュールを名前で読むことなど)は、`scripts/`とワークフローの変更に要るPRとレビューに頼る(再レビューの指摘M-AとM-Bを受けて、2026-11-27にメンテナーが推奨の案で決めた。守らないものは[ADR-0030](../adr/0030-cooldown-on-everything-brought-in.md)と検査の説明に書いた)。
 - D-5(E-1を決めた): ワークフローのロックファイルは、いまは採らず、調べた結果と見直す条件を[ADR-0030](../adr/0030-cooldown-on-everything-brought-in.md)に記録する。
+- D-8(完了のあとの追加。2026-11-29にメンテナーが推奨の案で決めた): Dependabotの更新のPRで、間接の依存が公開から7日に満たないとき(PR #114の`toml_parser 1.1.7`)は、CIの検査を失敗にするまま残す。そのPRのCIが失敗することが、7日に満たない版を`main`に入れない仕組みになるため。7日たったら、エージェントが失敗したジョブを再実行する。あわせて、Rust 1.100で安定版になったcargoの`[registry] global-min-publish-age`(安定版のcargoのドキュメントの不安定機能のページに「stabilized in Rust 1.100」とある)を使い、手元でcargoが版を選ぶときにも7日の待ちをかける。ツールチェーンを1.100.0(配布の情報の日付は2026-11-12)に上げ、`.cargo/config.toml`に`global-min-publish-age = "7 days"`を置く別のPRで行う。この設定は`Cargo.lock`にすでにある版には効かない(cargoのドキュメントのリゾルバの章)ため、CIの検査は最後の防御として残す。Dependabotが更新のPRを作るときにこの設定を読むかは、そのPRで確かめて書く。
 
 ## 実装の方式(エージェントの案)
 

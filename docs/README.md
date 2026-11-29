@@ -9,7 +9,7 @@
 | `assets/` | 文書で使う画像(READMEのバナーなど)。作者とライセンスは[assets/README.md](assets/README.md)、作り方は[ビジュアルデザイン方針](design/visual-design.md)の「リポジトリのバナーとアイコン」 |
 | `design/` | 設計。合意前は「提案」として書く |
 | `adr/` | ADR(アーキテクチャ決定記録)。運用は[adr/README.md](adr/README.md)に従う |
-| `development/` | 開発の進め方(オンボーディング、レビュー手順) |
+| `development/` | 開発の進め方(オンボーディング、レビュー手順、リリースの手順、エージェントの作業の手順) |
 | `ideas/` | 将来のアイデア。採用したものは計画・設計に移す |
 | `reviews/` | 敵対的レビューの指摘と対応の記録 |
 | `incidents/` | 開発の中で起きた異常の、なぜなぜ分析と対策の記録。手順は[incidents/README.md](incidents/README.md) |
@@ -34,7 +34,9 @@
 | [0004](plans/0004-v0.2.0-settings.md) | v0.2.0 設定画面(Phase 2) | 完了(v0.2.0) |
 | [0005](plans/0005-v0.3.0-visuals-and-clock.md) | v0.3.0 見た目と時計(Phase 3) | 完了(v0.3.0) |
 | [0006](plans/0006-landing-page.md) | 利用者向けのランディングページ(GitHub Pages) | 合意済み |
-| [0007](plans/0007-supply-chain-cooldown.md) | 外部から取り込むものすべてに、公開から7日の待ち(cooldown)をかける | 合意済み |
+| [0007](plans/0007-supply-chain-cooldown.md) | 外部から取り込むものすべてに、公開から7日の待ち(cooldown)をかける | 完了 |
+| [0008](plans/0008-agents-md-reorganization.md) | AGENTS.mdを原則だけにし、手順を文書へ移す | 合意済み |
+| [0009](plans/0009-v0.4.0-standalone-and-one-space.md) | v0.4.0 単独アプリと、複数の画面を1つの空間にする機能 | 案 |
 
 ## 調査
 
@@ -66,6 +68,8 @@
 | --- | --- |
 | [onboarding.md](development/onboarding.md) | 開発参加者向けオンボーディング |
 | [review-process.md](development/review-process.md) | PRのレビュー手順(敵対的レビュー) |
+| [release.md](development/release.md) | リリースの手順(正式なリリース、プレリリース、実機での確認。計画0008で計画0001の7.1〜7.3から移した) |
+| [agent-procedures.md](development/agent-procedures.md) | エージェントの作業の手順(AGENTS.mdの原則を実行するときの細かい手順。計画0008) |
 | [publication-checklist.md](development/publication-checklist.md) | 公開の手順の一覧(メンテナーが画面で行う作業。計画0005の作業15の2、D-47) |
 | [public-repo-migration.md](development/public-repo-migration.md) | 公開用のリポジトリへの移行の手順(計画0005の作業15の2。移行はしないと決めたため不採用。D-46) |
 | [hardware-check-v0.1.1.md](development/hardware-check-v0.1.1.md) | v0.1.1の実機での確認の手順 |
@@ -142,3 +146,4 @@
 | [0045](incidents/0045-actions-allow-list-entered-without-separators.md) | 公開の手順の一覧が許可するアクションの書き方を示さず、CIが始まらなくなった |
 | [0046](incidents/0046-release-premise-without-diffing-the-last-tag.md) | 前の版のタグからの変更を確かめずに、正式なリリースの中身を「試作版と同じ機能」と書いた |
 | [0047](incidents/0047-exchange-written-into-decision-records.md) | 決定の記録に、会話のやり取りを書いた |
+| [0048](incidents/0048-security-file-edits-not-batched.md) | セキュリティ設定のファイルを小分けに編集し、承認の確認を何度も求めた |
