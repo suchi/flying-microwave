@@ -1018,6 +1018,20 @@ impl Watchdog {
     }
 }
 
+impl Watchdog {
+    /// Disarms the limit and tells whether it was in time. With
+    /// [`Watchdog::start_with_message`], [`gpu_limit::Disarm::TooLate`] means
+    /// the timer thread is showing its message and ends the process; the
+    /// caller must not go on or return (plan 0005, D-1 (3); review R-1 of
+    /// plan 0009 task 4).
+    pub fn disarm(mut self) -> gpu_limit::Disarm {
+        match self.limit.take() {
+            Some(limit) => limit.disarm(),
+            None => gpu_limit::Disarm::InTime,
+        }
+    }
+}
+
 impl Drop for Watchdog {
     fn drop(&mut self) {
         if let Some(limit) = &self.limit {

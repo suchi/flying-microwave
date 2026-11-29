@@ -1,12 +1,14 @@
 //! `--window`, `--fullscreen` and `.exe` without arguments: the standalone
-//! app (ADR-0012, plan 0009, task 4).
+//! app (ADR-0032, which keeps the modes of ADR-0012; plan 0009, task 4).
 //!
 //! One window shows the flying microwaves with the settings of the settings
 //! file (F-06); nothing is written to it. Input does not end the app;
 //! closing the window does (F-05). F11 switches between the window and
 //! fullscreen, Esc leaves fullscreen and S opens the settings (F-03, D-3);
 //! the decisions are in `core::standalone`. In fullscreen the display stays
-//! on and the cursor hides until the mouse moves (F-04).
+//! on and the cursor hides until the mouse moves (F-04). Whether the
+//! screensaver is kept from starting too is not known yet (see
+//! `win::keep_display_on`).
 
 use std::process::{Child, Command};
 use std::sync::Arc;
@@ -25,6 +27,7 @@ use winit::keyboard::{Key as WinitKey, NamedKey};
 use winit::window::{Fullscreen, Window, WindowId};
 
 use crate::diag;
+use crate::gpu_limit::{self, AfterRun};
 use crate::log::log;
 use crate::render::{self, Frame, Gpu, Target};
 use crate::saver::{aspect_of, retry_delay, seed};
@@ -134,27 +137,36 @@ impl StandaloneApp {
 
     /// Creates the window, the simulation and the GPU resources.
     fn setup(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
-        let mut attributes = Window::default_attributes().with_title("Flying Microwave");
-        let work = event_loop
-            .primary_monitor()
-            .as_ref()
-            .and_then(win::monitor_work_area);
-        if let Some(work) = work {
-            let area = decide::initial_window(work);
-            log!("standalone: work area {work:?}, window {area:?}");
-            attributes = attributes
-                .with_position(PhysicalPosition::new(area.x, area.y))
-                .with_inner_size(PhysicalSize::new(area.width, area.height));
-        } else {
-            let (width, height) = decide::WINDOW_SIZE;
-            log!("standalone: work area unknown, window {width}x{height}");
-            attributes = attributes.with_inner_size(PhysicalSize::new(width, height));
-        }
+        let (width, height) = decide::WINDOW_SIZE;
+        // Hidden until it is placed: the size of the title bar and the
+        // borders is known only once the window exists (review R-3).
+        let attributes = Window::default_attributes()
+            .with_title("Flying Microwave")
+            .with_visible(false)
+            .with_inner_size(PhysicalSize::new(width, height));
         let window = Arc::new(
             event_loop
                 .create_window(attributes)
                 .map_err(|e| format!("create_window failed: {e}"))?,
         );
+        let work = event_loop
+            .primary_monitor()
+            .as_ref()
+            .and_then(win::monitor_work_area);
+        if let Some(work) = work {
+            let (outer, inner) = (window.outer_size(), window.inner_size());
+            let frame = (
+                outer.width.saturating_sub(inner.width),
+                outer.height.saturating_sub(inner.height),
+            );
+            let place = decide::initial_window(work, frame);
+            log!("standalone: work area {work:?}, frame {frame:?}, window {place:?}");
+            let _ = window.request_inner_size(PhysicalSize::new(place.inner.0, place.inner.1));
+            window.set_outer_position(PhysicalPosition::new(place.x, place.y));
+        } else {
+            log!("standalone: work area unknown, window {width}x{height}");
+        }
+        window.set_visible(true);
         let inner = window.inner_size();
         let aspect = aspect_of(inner);
         let world = World::new(
@@ -164,18 +176,28 @@ impl StandaloneApp {
             self.config.flight.style,
         );
         self.pacer = Some(self.new_pacer(&window));
-        let _watchdog = render::Watchdog::start_with_message(
+        let watchdog = render::Watchdog::start_with_message(
             GPU_INIT_TIMEOUT,
             EXIT_GPU_INIT_TIMEOUT,
             GPU_TIMED_OUT,
         );
-        let (gpu, target) = render::guarded("GPU initialization", || {
+        let result = render::guarded("GPU initialization", || {
             let instance = render::create_instance();
             let surface = render::create_surface(&instance, &window)?;
             let gpu = render::request_gpu(&instance, &surface)?;
             let target = Target::new(&gpu, surface, inner)?;
             Ok((gpu, target))
-        })?;
+        });
+        if gpu_limit::after_run(watchdog.disarm()) == AfterRun::WaitForExit {
+            // As in the settings (plan 0005, D-1 (3)): the timer thread is
+            // showing its message and ends the process; going on would
+            // draw behind that message, and returning would take it away.
+            log!("standalone: waiting for the GPU initialization limit to end the process");
+            loop {
+                std::thread::park();
+            }
+        }
+        let (gpu, target) = result?;
         self.window = Some(window);
         self.world = Some(world);
         self.aspect = aspect;
@@ -207,7 +229,7 @@ impl StandaloneApp {
         self.view = view;
         match view {
             View::Fullscreen => {
-                // Borderless on the monitor the window is on (ADR-0012).
+                // Borderless on the monitor the window is on (ADR-0032).
                 window.set_fullscreen(Some(Fullscreen::Borderless(None)));
                 win::keep_display_on(true);
             }

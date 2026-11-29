@@ -191,9 +191,11 @@ pub fn monitor_work_area(monitor: &MonitorHandle) -> Option<Area> {
     monitor_rects(monitor).map(|(_, work)| work)
 }
 
-/// Keeps the display on and the screensaver from starting while `on`
-/// (the standalone app in fullscreen, plan 0009, F-04), or lets them work
-/// again. Applies to the calling thread until changed.
+/// Keeps the display on while `on` (the standalone app in fullscreen,
+/// plan 0009, F-04), or lets it turn off again. Applies to the calling
+/// thread until changed. Microsoft documents that this does not stop the
+/// screensaver from executing; whether it starts over the app is checked on
+/// a real computer before deciding how to stop it (plan 0009, review R-2).
 pub fn keep_display_on(on: bool) {
     use windows_sys::Win32::System::Power::{
         ES_CONTINUOUS, ES_DISPLAY_REQUIRED, SetThreadExecutionState,
