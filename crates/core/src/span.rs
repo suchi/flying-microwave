@@ -89,6 +89,20 @@ impl Space {
     }
 }
 
+/// The monitor areas for [`Space::new`] and the position of the primary
+/// one among them, from the area of each animated window and whether it is
+/// on the primary monitor. Without the primary monitor among them (it is
+/// not known, or its window could not be made), the first one sizes the
+/// space.
+pub fn layout(monitors: &[(Area, bool)]) -> (Vec<Area>, usize) {
+    let areas = monitors.iter().map(|(area, _)| *area).collect();
+    let primary = monitors
+        .iter()
+        .position(|(_, primary)| *primary)
+        .unwrap_or(0);
+    (areas, primary)
+}
+
 fn right_edge(m: &Area) -> i64 {
     i64::from(m.x) + i64::from(m.width)
 }
@@ -255,5 +269,29 @@ mod tests {
         let tan_y = (flight::FOV_Y_DEG.to_radians() / 2.0).tan();
         let (_, hy) = space.half_tan();
         assert!((hy - tan_y).abs() < EPS);
+    }
+
+    #[test]
+    fn the_edge_between_stacked_monitors_is_the_same_place_on_both() {
+        let top = area(0, 0, 1920, 1080);
+        let bottom = area(0, 1080, 1920, 1080);
+        let space = Space::new(&[top, bottom], 0).expect("space");
+        let p = Vec3::new(0.4, 0.0, -20.0);
+        let on_top = ndc(&space.projection(top), p);
+        let on_bottom = ndc(&space.projection(bottom), p);
+        assert!((on_top.y + 1.0).abs() < EPS, "{on_top:?}");
+        assert!((on_bottom.y - 1.0).abs() < EPS, "{on_bottom:?}");
+        assert!((on_top.x - on_bottom.x).abs() < EPS);
+    }
+
+    #[test]
+    fn the_layout_lists_the_monitors_and_finds_the_primary_one() {
+        let a = area(-1280, 0, 1280, 1024);
+        let b = area(0, 0, 1920, 1080);
+        assert_eq!(layout(&[(a, false), (b, true)]), (vec![a, b], 1));
+        assert_eq!(layout(&[(b, true), (a, false)]), (vec![b, a], 0));
+        // Without the primary monitor among them, the first one sizes the space.
+        assert_eq!(layout(&[(a, false), (b, false)]), (vec![a, b], 0));
+        assert_eq!(layout(&[]), (vec![], 0));
     }
 }

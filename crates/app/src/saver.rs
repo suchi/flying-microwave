@@ -31,7 +31,7 @@ use flying_microwave_core::frame_loop::{Flow, next_flow, wake_times};
 use flying_microwave_core::monitors::{self, Area, Change};
 use flying_microwave_core::pacing::{FramePacer, Pace};
 use flying_microwave_core::sim::SimParams;
-use flying_microwave_core::span::Space;
+use flying_microwave_core::span::{self, Space};
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, WindowEvent};
@@ -590,16 +590,14 @@ impl SaverApp {
         if !self.one_space {
             return;
         }
-        let mut areas = Vec::new();
-        let mut primary = 0;
-        for w in self.windows.iter().filter(|w| w.animate) {
-            if let Some((m, area)) = &w.monitor {
-                if self.primary.as_ref() == Some(m) {
-                    primary = areas.len();
-                }
-                areas.push(*area);
-            }
-        }
+        let monitors: Vec<(Area, bool)> = self
+            .windows
+            .iter()
+            .filter(|w| w.animate)
+            .filter_map(|w| w.monitor.as_ref())
+            .map(|(m, area)| (*area, self.primary.as_ref() == Some(m)))
+            .collect();
+        let (areas, primary) = span::layout(&monitors);
         if self
             .shared
             .as_ref()
@@ -900,6 +898,10 @@ impl SaverApp {
             for w in &mut self.windows {
                 w.last_frame = None;
                 w.retry_at = None;
+            }
+            // The one world also resumes from now (N-14), as the windows do.
+            if let Some(shared) = self.shared.as_mut() {
+                shared.last = None;
             }
         } else {
             self.display_off_since = Some((Instant::now(), 0));
