@@ -66,3 +66,4 @@ GitHub Actionsのワークフローのロックファイル(`gh actions-lock`の
 - 作業3(D-2): `check_publish_age.py`に`--rust-toolchain`を加え、CIとリリースのワークフローと、AGENTS.mdの検証コマンドの表とonboardingを直した(2026-11-27)。`rust-toolchain.toml`の1.99.1は、配布の情報の日付が2026-10-15で、検査を通る。
 - 作業4: 公式の文書、一般提供のお知らせ、`github/gh-actions-lock`のv0.5.1のREADMEとソースを読み、ADR-0030に書いた(2026-11-27)。
 - 作業5(D-3): ADR-0030を書いた(2026-11-27)。
+- D-8: `rust-toolchain.toml`を1.100.0に上げ、`.cargo/config.toml`に`global-min-publish-age = "7 days"`を置いた。ADR-0031に記録した(2026-11-29)。Dependabotは`.cargo/config.toml`を置いて`cargo update`を実行するが、更新用のイメージのcargoは1.99.0(dependabot-coreの`main`の`cargo/Dockerfile`)で、1.99のcargoはこの設定を警告して無視するため、いまは更新のPRには効かない。更新のPRの間接の依存は、引き続きCIの検査で止める。

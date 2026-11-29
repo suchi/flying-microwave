@@ -5,3 +5,10 @@ rustflags = ["-C", "target-feature=+crt-static"]
 
 [target.aarch64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# Why: cargo skips registry versions published less than 7 days ago when it
+# resolves new versions (cargo update, new dependencies), the same span as
+# the Dependabot cooldown. Versions already in Cargo.lock are kept, so
+# scripts/check_publish_age.py in CI stays as the last check (plan 0007, D-8).
+[registry]
+global-min-publish-age = "7 days"
