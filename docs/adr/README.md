@@ -40,7 +40,7 @@
 | [0009](0009-cargo-workspace-core-and-app.md) | Cargoワークスペースをcoreとappの2つのcrateに分ける | 採用 | 2026-10-31 |
 | [0010](0010-deterministic-core-simulation.md) | シミュレーションを決定的にする | 採用 | 2026-10-31 |
 | [0011](0011-license-notices-with-cargo-about.md) | 依存crateのライセンス表記をcargo-aboutで生成する | 採用 | 2026-10-31 |
-| [0012](0012-standalone-app-mode.md) | 単独アプリとしてウィンドウ・全画面でも実行できる設計にする | 採用 | 2026-10-31 |
+| [0012](0012-standalone-app-mode.md) | 単独アプリとしてウィンドウ・全画面でも実行できる設計にする | 非推奨(ADR-0032に置き換え) | 2026-10-31 |
 | [0013](0013-no-code-signing-for-v0.md) | v0.x系はコード署名せずに配布し、v1.0.0までに再判断する | 採用 | 2026-10-31 |
 | [0014](0014-risk-based-review-depth.md) | 敵対的レビューの深さを変更の種類で決める | 採用 | 2026-10-31 |
 | [0015](0015-ci-build-cache-and-spike-targets.md) | CIでビルドをキャッシュし、PRでのスパイクのビルドをx64に限る | 非推奨(ADR-0017に置き換え) | 2026-10-31 |
@@ -60,3 +60,4 @@
 | [0029](0029-leave-gpu-resources-to-process-exit.md) | 終了するときは、描画先とGPUを破棄せずにプロセスの終わりに任せる | 採用 | 2026-11-22 |
 | [0030](0030-cooldown-on-everything-brought-in.md) | 外から取り込むものに公開から7日の待ちをかける範囲と、残るリスク | 採用 | 2026-11-27 |
 | [0031](0031-cargo-min-publish-age.md) | cargoのglobal-min-publish-ageで、版を選ぶときにも7日の待ちをかける | 採用 | 2026-11-29 |
+| [0032](0032-standalone-app-without-display-policies.md) | 単独アプリを、表示方針を分離せずに加え、分離は2つ目のOSで行う | 採用 | 2026-11-30 |
