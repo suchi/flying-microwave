@@ -73,7 +73,7 @@ def rules(agents):
 def errors(root, table):
     """What is missing: a listed document with fewer lines holding all the
     fixed words of its rule than the times it is listed (a document that
-    copies a rule twice, such as AGENTS.md, is listed twice, so that one copy
+    copies a rule twice is listed twice, so that one copy
     cannot stand in for the other), or a listed document that does not exist."""
     found = []
     for name, words, documents in table:
