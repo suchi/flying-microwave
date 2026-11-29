@@ -13,7 +13,7 @@ Dependabotの更新のPR(PR #114)で、直接の依存の更新に伴って、�
 
 - `rust-toolchain.toml`の版を1.100.0に上げ、`.cargo/config.toml`の`[registry]`に`global-min-publish-age = "7 days"`を置く。cargoは、公開から7日に満たない版を、新しく版を選ぶときに選ばない(cargoの文書のリゾルバの章。`resolver.incompatible-publish-age`の既定の`deny`)。
 - CIとリリースの`check_publish_age.py`は残す。この設定は`Cargo.lock`にすでにある版には効かず(リゾルバの章「unless they already exist in the `Cargo.lock` file」)、1.100より前のcargoは設定を無視するため。
-- Dependabotの更新のPRで、間接の依存が7日に満たないときは、CIの検査を失敗にするまま残し、7日たったら失敗したジョブを再実行する([計画0007](../plans/0007-supply-chain-cooldown.md)のD-8)。
+- Dependabotの更新のPRで、間接の依存が7日に満たないときは(この設定が効かなかった場合)、CIの検査を失敗にするまま残し、7日たったら失敗したジョブを再実行する([計画0007](../plans/0007-supply-chain-cooldown.md)のD-8)。
 
 選ばなかった案:
 
@@ -23,5 +23,6 @@ Dependabotの更新のPR(PR #114)で、直接の依存の更新に伴って、�
 ## 結果
 
 - メリット: 手元で`cargo update`や依存の追加をしても、7日に満たない版を選ばない。2026-11-29に、設定のあるときは`cargo update -p toml_parser --dry-run`が1.1.6(公開から7日以上)を、ないときは1.1.7(公開から4日)を選ぶことを確かめた。
-- デメリット・受け入れたトレードオフ: Dependabotの更新には、いまは効かない。Dependabotは`.cargo/config.toml`を置いて`cargo update`を実行するが(dependabot-coreの`cargo/lib/dependabot/cargo/file_fetcher.rb`と`file_updater/lockfile_updater.rb`)、更新に使うcargoは更新用のイメージの版で、dependabot-coreの`main`の`cargo/Dockerfile`は`rust:1.99.0`を使っている(本番の版は確かめていない)。1.99のcargoは、この設定を`warning: ignoring registry.global-min-publish-age without -Zmin-publish-age`と警告して無視し、エラーにはしない(2026-11-29に、1.99.1のcargoで確かめた)。
-- 将来の見直し条件: Dependabotの更新用のイメージのcargoが1.100以上になり、更新のPRで間接の依存も7日以上の版になることを確かめたら、Dependabotの更新のPRの扱いを見直す。
+- Dependabotの更新への効き方: Dependabotは、cargoを動かす前に、リポジトリの`rust-toolchain.toml`を作業場所に`rust-toolchain`として書き出し(dependabot-coreの`cargo/lib/dependabot/cargo/file_updater/lockfile_updater.rb`の433行)、更新用のイメージに入ったrustup(`cargo/Dockerfile`の`RUSTUP_HOME`)のもとで`cargo update`を実行する。`.cargo/config.toml`も書き出し、`sanitize_cargo_config`が消すのは`credential-provider`だけである(`cargo/lib/dependabot/cargo/helpers.rb`)。そのため、1.100.0に上げたあとのDependabotの更新にも、この設定が効く見込みである。マージのあとの最初のDependabotのcargoの更新ジョブのログで、1.100.0のツールチェーンを入れたことと、更新のPRの間接の依存が7日以上の版になったことを確かめて、[計画0007](../plans/0007-supply-chain-cooldown.md)に記録する。
+- デメリット・受け入れたトレードオフ: 直接の依存の新しい版が、7日に満たない間接の依存の版を必要とするときは、Dependabotの更新が失敗し、PRが作られないことがある(cargo 1.100.0で`cargo update -p toml_parser --precise 1.1.7 --dry-run`が「too new (published 4 days ago, minimum age 7 days)」で失敗することを、2026-11-29に確かめた)。7日たてば、次の更新で作られる。1.100より前のcargoは、この設定を`warning: ignoring registry.global-min-publish-age without -Zmin-publish-age`と警告して無視し、エラーにはしない(2026-11-29に、1.99.1のcargoで確かめた)。
+- 将来の見直し条件: Dependabotの更新でこの設定が効かないことが分かったとき(上の確かめ方で)は、計画0007のD-8のとおり、更新のPRのCIの失敗を残して7日後に再実行する扱いに戻り、扱いを見直す。
