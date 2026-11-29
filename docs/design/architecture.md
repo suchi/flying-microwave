@@ -19,7 +19,7 @@
 
 ## 構成要素
 
-次の図は、目標とする構成である。いまの実際の構成(`cli.rs`、`saver.rs`、`preview.rs`、`render.rs`、`model.rs`、`atlas.rs`、`settings.rs`、`storage.rs`、`licenses.rs`、`win.rs`、`log.rs`、`diag.rs`、`gpu_limit.rs`、`display_power.rs`と、coreの`config.rs`、`exit_policy.rs`、`frame_loop.rs`、`pacing.rs`、`monitors.rs`、`rng.rs`、`sim.rs`、`space.rs`、`flight.rs`、`clock.rs`)との違いは、上のA-2とA-8と、計画のD-27を参照。
+次の図は、目標とする構成である。いまの実際の構成(`cli.rs`、`saver.rs`、`preview.rs`、`render.rs`、`model.rs`、`atlas.rs`、`settings.rs`、`storage.rs`、`licenses.rs`、`win.rs`、`log.rs`、`diag.rs`、`gpu_limit.rs`、`display_power.rs`と、coreの`config.rs`、`exit_policy.rs`、`frame_loop.rs`、`pacing.rs`、`monitors.rs`、`rng.rs`、`sim.rs`、`space.rs`、`span.rs`、`flight.rs`、`clock.rs`)との違いは、上のA-2とA-8と、計画のD-27を参照。
 
 ```mermaid
 flowchart TB
@@ -85,6 +85,7 @@ flowchart TB
 | `crates/app/src/diag.rs` | 診断用のログで、ウィンドウごとの毎フレームの出来事(描こうとしたこと、描画のスキップ)を最初の数回だけ書くための判定と、終了のときに書く回数のまとめ(Issue #50の切り分け)。Windowsに依存しない |
 | `crates/app/src/licenses.rs` | 設定画面のAboutに表示する、依存ライブラリのライセンス表記(`THIRD-PARTY-LICENSES.txt`)の読み込み。Windowsに依存しない |
 | `crates/core/src/monitors.rs` | `/s`の実行中のモニタの一覧の比較(増えた・位置や大きさが変わった・なくなったを求める)と、それに基づくウィンドウの決め方(既知のモニタとウィンドウの対応、描くウィンドウ、閉じるウィンドウ、前面にするウィンドウ)。Windowsに依存しない純粋な関数 |
+| `crates/core/src/span.rs` | 複数のモニタを1つの空間にする計算(すべてのモニタを囲む四角、1ピクセルあたりの視野を主のモニタにそろえた視野、モニタごとの中心のずれた投影、モニタの和集合の面積による数の倍率、アニメーションするウィンドウの一覧からの配置)。Windowsに依存しない純粋な関数([計画0009](../plans/0009-v0.4.0-standalone-and-one-space.md)) |
 | `crates/core/src/frame_loop.rs` | `/s`のイベントループが1回の処理のあとどう待つか(待たない・時刻まで待つ・イベントまで待つ)を決める。終了が決まっていれば待たない(winitがWindowsで、終了を確かめる前にこの待ち方で待つため)。Windowsに依存しない純粋な関数([ADR-0025](../adr/0025-draw-every-window-from-one-place.md)) |
 | `crates/core/src/space.rs` | 3Dの数学(ベクトル、四元数、4x4行列、透視投影)。数学のcrateは使わない([ADR-0026](../adr/0026-render-microwaves-as-3d-meshes.md)) |
 | `crates/core/src/flight.rs` | 3Dの飛行の計算(奥行きのある位置、回転して飛ぶ表現と同じ向きで飛ぶ表現、ドアの角度、ターンテーブルの位相、入れ直し、固定の時間刻みと補間) |
@@ -241,7 +242,7 @@ Phase 1の暫定の扱い(スパイクS4と実機の結果で見直す):
 
 ## マルチモニタ
 
-- Phase 1では、モニタごとに全画面ウィンドウを作り、それぞれ独立したシミュレーションを実行する。ウィンドウは、winitの全画面の指定を使わず、枠のない最前面のウィンドウをモニタの位置と大きさで作る([ADR-0019](../adr/0019-screensaver-windows-without-winit-fullscreen.md))。どのウィンドウで終了条件を満たしても全体を終了する。
+- モニタごとに全画面ウィンドウを作る。v0.3.0までは、それぞれ独立したシミュレーションを実行した。v0.4.0からは、`display.one_space`(既定)で`display.monitors`がallのとき、アニメーションするすべてのウィンドウで1つの`World`を共有し、どのウィンドウが描くときも前に進めた時刻からの時間だけ進めて、ウィンドウごとにそのモニタの投影で描く(coreの`span.rs`。計画0009)。モニタの一覧か主のモニタが変わったときだけ、空間と`World`を作り直す。モニタの領域が分からないウィンドウは、ウィンドウごとの`World`で描く。`display.one_space`がfalseのときは、v0.3.0までと同じく独立したシミュレーションになる。ウィンドウは、winitの全画面の指定を使わず、枠のない最前面のウィンドウをモニタの位置と大きさで作る([ADR-0019](../adr/0019-screensaver-windows-without-winit-fullscreen.md))。どのウィンドウで終了条件を満たしても全体を終了する。
 - 実行中にモニタが追加・変更された場合も、すべてのモニタを覆う(仕様調査のW-10、計画0004のF-07。v0.2.0で実装)。winit 0.30.13は`WM_DISPLAYCHANGE`をアプリに渡さない(`WM_DPICHANGED`だけをイベントにする。ソースで確認)ため、1秒ごとにモニタの一覧を取り直し、ウィンドウが覆っているモニタと比べる(計画0004のD-12)。比較はcoreの`monitors.rs`が行う。ハンドルが同じモニタ、またはハンドルが替わっても位置と大きさが同じモニタを、同じモニタとみなす。一覧が空のときは、取得の失敗とみなして何も変えない。
   - 増えたモニタ: 黒い枠なしのウィンドウを、アクティブにしない(`with_active(false)`)で作り、描画の準備をする。アクティブにすると前面のウィンドウからキーボードのフォーカスを奪うため。
   - 位置や大きさが変わったモニタ: ウィンドウを新しい位置と大きさに合わせ、描画先と世界を作り直す。
