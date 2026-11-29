@@ -3,8 +3,10 @@
 
 Dependabot waits 7 days before proposing a new release (`cooldown` in
 .github/dependabot.yml), but versions resolved by a local `cargo` run are not
-covered by that. Cargo has no stable setting for it (`min-publish-age` needs
-`-Zmin-publish-age` in cargo 1.99), so this script checks every registry
+covered by that. `registry.global-min-publish-age` in .cargo/config.toml
+(stable from cargo 1.100, ADR-0031) skips young versions when cargo resolves
+new ones, but it keeps versions already in Cargo.lock and older cargo ignores
+it, so this script checks every registry
 package in the given Cargo.lock files, and any extra `name@version`, against
 the publish time recorded in the crates.io sparse index (docs/incidents/0007).
 

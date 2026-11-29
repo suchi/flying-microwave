@@ -59,3 +59,4 @@
 | [0028](0028-wait-for-swap-chain-at-most-one-frame.md) | スワップチェーンの待機オブジェクトを、製品が最大1フレームだけ待ってから描く | 採用 | 2026-11-14 |
 | [0029](0029-leave-gpu-resources-to-process-exit.md) | 終了するときは、描画先とGPUを破棄せずにプロセスの終わりに任せる | 採用 | 2026-11-22 |
 | [0030](0030-cooldown-on-everything-brought-in.md) | 外から取り込むものに公開から7日の待ちをかける範囲と、残るリスク | 採用 | 2026-11-27 |
+| [0031](0031-cargo-min-publish-age.md) | cargoのglobal-min-publish-ageで、版を選ぶときにも7日の待ちをかける | 採用 | 2026-11-29 |
