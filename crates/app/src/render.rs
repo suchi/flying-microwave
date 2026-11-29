@@ -985,6 +985,23 @@ pub struct Watchdog {
 }
 
 impl Watchdog {
+    /// Like [`Watchdog::start`], but first tells the user with `message` in
+    /// a message box (the standalone app, plan 0009, F-07).
+    pub fn start_with_message(timeout: Duration, exit_code: u32, message: &'static str) -> Self {
+        let started = gpu_limit::Limit::start(timeout, move || {
+            log!("GPU initialization timed out; exiting");
+            crate::win::error_box(message, "Flying Microwave");
+            crate::win::terminate_now(exit_code);
+        });
+        match started {
+            Ok(limit) => Self { limit: Some(limit) },
+            Err(e) => {
+                log!("watchdog thread could not start: {e}");
+                Self { limit: None }
+            }
+        }
+    }
+
     /// Ends the process with `exit_code` unless dropped within `timeout`.
     pub fn start(timeout: Duration, exit_code: u32) -> Self {
         let started = gpu_limit::Limit::start(timeout, move || {

@@ -28,8 +28,8 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DEVICE_NOTIFY_CALLBACK, GWLP_HWNDPARENT, GetClientRect, GetCursorPos, GetForegroundWindow,
-    IsWindow, MB_ICONERROR, MB_ICONINFORMATION, MB_OK, MESSAGEBOX_STYLE, MessageBoxW,
-    PBT_POWERSETTINGCHANGE, SetForegroundWindow, SetWindowLongPtrW,
+    IsWindow, MB_ICONERROR, MB_OK, MESSAGEBOX_STYLE, MessageBoxW, PBT_POWERSETTINGCHANGE,
+    SetForegroundWindow, SetWindowLongPtrW,
 };
 use windows_sys::core::{GUID, PWSTR};
 use winit::monitor::MonitorHandle;
@@ -142,6 +142,11 @@ pub fn fill_black(hwnd: HWND) -> bool {
 /// `GetMonitorInfoW` there (platform_impl/windows/monitor.rs), which panics
 /// when the monitor is gone.
 pub fn monitor_area(monitor: &MonitorHandle) -> Option<Area> {
+    monitor_rects(monitor).map(|(area, _)| area)
+}
+
+/// The area and the work area of `monitor`.
+fn monitor_rects(monitor: &MonitorHandle) -> Option<(Area, Area)> {
     let mut info = MONITORINFO {
         cbSize: std::mem::size_of::<MONITORINFO>() as u32,
         rcMonitor: RECT {
@@ -166,7 +171,10 @@ pub fn monitor_area(monitor: &MonitorHandle) -> Option<Area> {
     if ok == 0 {
         return None;
     }
-    let rect = info.rcMonitor;
+    Some((area_of(info.rcMonitor)?, area_of(info.rcWork)?))
+}
+
+fn area_of(rect: RECT) -> Option<Area> {
     let width = u32::try_from(rect.right.checked_sub(rect.left)?).ok()?;
     let height = u32::try_from(rect.bottom.checked_sub(rect.top)?).ok()?;
     Some(Area {
@@ -175,6 +183,28 @@ pub fn monitor_area(monitor: &MonitorHandle) -> Option<Area> {
         width,
         height,
     })
+}
+
+/// The work area of `monitor` (its area without the taskbar), for where the
+/// standalone app opens its window (plan 0009, F-01).
+pub fn monitor_work_area(monitor: &MonitorHandle) -> Option<Area> {
+    monitor_rects(monitor).map(|(_, work)| work)
+}
+
+/// Keeps the display on and the screensaver from starting while `on`
+/// (the standalone app in fullscreen, plan 0009, F-04), or lets them work
+/// again. Applies to the calling thread until changed.
+pub fn keep_display_on(on: bool) {
+    use windows_sys::Win32::System::Power::{
+        ES_CONTINUOUS, ES_DISPLAY_REQUIRED, SetThreadExecutionState,
+    };
+    let flags = if on {
+        ES_CONTINUOUS | ES_DISPLAY_REQUIRED
+    } else {
+        ES_CONTINUOUS
+    };
+    // SAFETY: takes flags only; a failure returns 0 and changes nothing.
+    unsafe { SetThreadExecutionState(flags) };
 }
 
 /// The window handle passed on the command line (`/p <HWND>`).
@@ -212,13 +242,8 @@ pub fn client_size(hwnd: HWND) -> Option<(u32, u32)> {
     Some((width, height))
 }
 
-/// Shows an information message box without an owner window.
-pub fn message_box(text: &str, caption: &str) {
-    show_message_box(text, caption, MB_OK | MB_ICONINFORMATION);
-}
-
 /// Shows an error message box without an owner window. Only for the
-/// settings mode: `/s` and `/p` never show a dialog.
+/// settings mode and the standalone app: `/s` and `/p` never show a dialog.
 pub fn error_box(text: &str, caption: &str) {
     show_message_box(text, caption, MB_OK | MB_ICONERROR);
 }
