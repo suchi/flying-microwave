@@ -77,3 +77,4 @@
 | [0045](0045-actions-allow-list-entered-without-separators.md) | 公開の手順の一覧が許可するアクションの書き方を示さず、CIが始まらなくなった | 2026-11-27 |
 | [0046](0046-release-premise-without-diffing-the-last-tag.md) | 前の版のタグからの変更を確かめずに、正式なリリースの中身を「試作版と同じ機能」と書いた | 2026-11-27 |
 | [0047](0047-exchange-written-into-decision-records.md) | 決定の記録に、会話のやり取りを書いた | 2026-11-27 |
+| [0048](0048-security-file-edits-not-batched.md) | セキュリティ設定のファイルを小分けに編集し、承認の確認を何度も求めた | 2026-11-29 |
