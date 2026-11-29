@@ -42,21 +42,20 @@ pub struct Location {
 /// could block a read (review L-4).
 // Why: decided in ADR-0024 (E-1).
 fn is_local_absolute(dir: &Path) -> bool {
-    if !dir.is_absolute() {
-        return false;
-    }
     #[cfg(windows)]
     {
         use std::path::{Component, Prefix};
-        matches!(
-            dir.components().next(),
-            Some(Component::Prefix(prefix))
-                if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
-        )
+        // is_absolute() also rejects a relative drive path such as `C:foo`.
+        dir.is_absolute()
+            && matches!(
+                dir.components().next(),
+                Some(Component::Prefix(prefix))
+                    if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+            )
     }
     #[cfg(not(windows))]
     {
-        true
+        dir.is_absolute()
     }
 }
 
