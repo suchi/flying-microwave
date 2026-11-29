@@ -1,6 +1,6 @@
 # 0008: AGENTS.mdを原則だけにし、手順を文書へ移す
 
-- ステータス: 合意済み(2026-11-28。D-1〜D-6は、メンテナーが推奨の案で決めた)
+- ステータス: 完了(2026-11-29にPR #115でマージした。合意は2026-11-28で、D-1〜D-6は、メンテナーが推奨の案で決めた)
 - 日付: 2026-11-28
 - 関連: [AGENTS.md](../../AGENTS.md)、[docs/development/review-process.md](../development/review-process.md)、[docs/development/onboarding.md](../development/onboarding.md)、[docs/incidents/README.md](../incidents/README.md)、`.claude/commands/`
 
