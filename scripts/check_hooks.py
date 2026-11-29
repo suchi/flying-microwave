@@ -139,6 +139,8 @@ SAMPLES = {
         # as AGENTS.md is; the other documents of docs/development/ are not.
         ({"hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_input": {"file_path": "docs/development/agent-procedures.md"}}, "ask"),
         ({"hook_event_name": "PreToolUse", "tool_name": "Write", "tool_input": {"file_path": "docs/development/release.md"}}, "ask"),
+        # Plan 0008 (D-12): review-process.md also holds rules moved out of AGENTS.md.
+        ({"hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_input": {"file_path": "docs/development/review-process.md"}}, "ask"),
         ({"hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_input": {"file_path": "docs/development/onboarding.md"}}, None),
     ],
     ".claude/hooks/require-japanese-description.sh": [
