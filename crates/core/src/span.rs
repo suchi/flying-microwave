@@ -16,7 +16,7 @@ pub struct Space {
     /// Tangent of the view angle per physical pixel, set by the primary
     /// monitor so that a flyer looks as large as on its own monitor.
     tan_per_pixel: f32,
-    /// Area of the union of the monitors over the area of the primary one.
+    /// Area of the bounding rectangle over the area of the primary monitor.
     count_factor: f32,
 }
 
@@ -45,7 +45,7 @@ impl Space {
             bounds,
             tan_per_pixel: (flight::FOV_Y_DEG.to_radians() / 2.0).tan()
                 / (main.height as f32 / 2.0),
-            count_factor: (union_area(monitors) as f64 / main_area) as f32,
+            count_factor: (f64::from(bounds.width) * f64::from(bounds.height) / main_area) as f32,
         })
     }
 
@@ -63,9 +63,10 @@ impl Space {
         )
     }
 
-    /// `count` scaled by the area of the monitors (plan 0009, D-1): the
-    /// count is per primary monitor, and the gaps between monitors and
-    /// monitors that show the same place count once.
+    /// `count` scaled by the area of the space (plan 0009, D-1): the count is
+    /// per primary monitor. The flyers spread over the whole bounding
+    /// rectangle, gaps between monitors included, so its area keeps them as
+    /// dense on the monitors as on one monitor.
     pub fn scaled(&self, count: u32) -> u32 {
         (f64::from(count) * f64::from(self.count_factor)).round() as u32
     }
@@ -109,37 +110,6 @@ fn right_edge(m: &Area) -> i64 {
 
 fn bottom_edge(m: &Area) -> i64 {
     i64::from(m.y) + i64::from(m.height)
-}
-
-/// Area in pixels covered by at least one of `monitors`.
-fn union_area(monitors: &[Area]) -> i64 {
-    let mut xs: Vec<i64> = monitors
-        .iter()
-        .flat_map(|m| [i64::from(m.x), right_edge(m)])
-        .collect();
-    let mut ys: Vec<i64> = monitors
-        .iter()
-        .flat_map(|m| [i64::from(m.y), bottom_edge(m)])
-        .collect();
-    xs.sort_unstable();
-    xs.dedup();
-    ys.sort_unstable();
-    ys.dedup();
-    let mut total = 0;
-    for x in xs.windows(2) {
-        for y in ys.windows(2) {
-            let covered = monitors.iter().any(|m| {
-                i64::from(m.x) <= x[0]
-                    && x[1] <= right_edge(m)
-                    && i64::from(m.y) <= y[0]
-                    && y[1] <= bottom_edge(m)
-            });
-            if covered {
-                total += (x[1] - x[0]) * (y[1] - y[0]);
-            }
-        }
-    }
-    total
 }
 
 #[cfg(test)]
@@ -241,20 +211,24 @@ mod tests {
     }
 
     #[test]
-    fn the_count_follows_the_area_of_the_monitors() {
+    fn the_count_follows_the_area_of_the_space() {
         let primary = area(0, 0, 1920, 1080);
-        // A smaller second monitor.
+        let primary_area = 1920.0 * 1080.0;
+        // A smaller second monitor: the space is 3200 x 1080.
         let small = Space::new(&[primary, area(1920, 0, 1280, 1024)], 0).expect("space");
-        let factor = (1920.0 * 1080.0 + 1280.0 * 1024.0) / (1920.0 * 1080.0);
+        let factor = 3200.0 * 1080.0 / primary_area;
         assert_eq!(small.scaled(14), (14.0_f32 * factor).round() as u32);
-        // A gap between monitors of different heights does not count.
+        // The gap between monitors at different heights counts too, so the
+        // flyers on the monitors are as dense as on one monitor (plan 0009,
+        // D-1).
         let offset = Space::new(&[primary, area(1920, 500, 1920, 1080)], 0).expect("space");
         assert_eq!(offset.bounds(), area(0, 0, 3840, 1580));
-        assert_eq!(offset.scaled(14), 28);
+        let factor = 3840.0 * 1580.0 / primary_area;
+        assert_eq!(offset.scaled(14), (14.0_f32 * factor).round() as u32);
         // A monitor that shows the same place counts once.
         let mirrored = Space::new(&[primary, primary], 0).expect("space");
         assert_eq!(mirrored.scaled(14), 14);
-        // Overlapping monitors count their union.
+        // Overlapping monitors count the space they make.
         let half = Space::new(&[primary, area(960, 0, 1920, 1080)], 0).expect("space");
         assert_eq!(half.scaled(14), 21);
         assert_eq!(half.scaled(0), 0);

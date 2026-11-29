@@ -85,7 +85,7 @@ flowchart TB
 | `crates/app/src/diag.rs` | 診断用のログで、ウィンドウごとの毎フレームの出来事(描こうとしたこと、描画のスキップ)を最初の数回だけ書くための判定と、終了のときに書く回数のまとめ(Issue #50の切り分け)。Windowsに依存しない |
 | `crates/app/src/licenses.rs` | 設定画面のAboutに表示する、依存ライブラリのライセンス表記(`THIRD-PARTY-LICENSES.txt`)の読み込み。Windowsに依存しない |
 | `crates/core/src/monitors.rs` | `/s`の実行中のモニタの一覧の比較(増えた・位置や大きさが変わった・なくなったを求める)と、それに基づくウィンドウの決め方(既知のモニタとウィンドウの対応、描くウィンドウ、閉じるウィンドウ、前面にするウィンドウ)。Windowsに依存しない純粋な関数 |
-| `crates/core/src/span.rs` | 複数のモニタを1つの空間にする計算(すべてのモニタを囲む四角、1ピクセルあたりの視野を主のモニタにそろえた視野、モニタごとの中心のずれた投影、モニタの和集合の面積による数の倍率、アニメーションするウィンドウの一覧からの配置)。Windowsに依存しない純粋な関数([計画0009](../plans/0009-v0.4.0-standalone-and-one-space.md)) |
+| `crates/core/src/span.rs` | 複数のモニタを1つの空間にする計算(すべてのモニタを囲む四角、1ピクセルあたりの視野を主のモニタにそろえた視野、モニタごとの中心のずれた投影、すべてのモニタを囲む四角の面積による数の倍率、アニメーションするウィンドウの一覧からの配置)。Windowsに依存しない純粋な関数([計画0009](../plans/0009-v0.4.0-standalone-and-one-space.md)) |
 | `crates/core/src/frame_loop.rs` | `/s`のイベントループが1回の処理のあとどう待つか(待たない・時刻まで待つ・イベントまで待つ)を決める。終了が決まっていれば待たない(winitがWindowsで、終了を確かめる前にこの待ち方で待つため)。Windowsに依存しない純粋な関数([ADR-0025](../adr/0025-draw-every-window-from-one-place.md)) |
 | `crates/core/src/space.rs` | 3Dの数学(ベクトル、四元数、4x4行列、透視投影)。数学のcrateは使わない([ADR-0026](../adr/0026-render-microwaves-as-3d-meshes.md)) |
 | `crates/core/src/flight.rs` | 3Dの飛行の計算(奥行きのある位置、回転して飛ぶ表現と同じ向きで飛ぶ表現、ドアの角度、ターンテーブルの位相、入れ直し、固定の時間刻みと補間) |

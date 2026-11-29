@@ -16,7 +16,7 @@ UIラベルはAGENTS.mdの言語ルールに従い英語とする。
 | `flight.style` | Flight style | Flight | 選択 | tumbling / level | tumbling | v0.3.0 | 飛び方。tumblingは、それぞれ違う向きと速さで回転しながら飛ぶ。levelは、全機が同じ向き(v0.2.0に近い見え方)で飛ぶ。食べ物も同じ向きで飛ぶ([計画0005](../plans/0005-v0.3.0-visuals-and-clock.md)のD-4、D-15、D-17) |
 | `display.max_fps` | Frame rate limit | Display | 整数 | 0 / 30 / 60 / 120(0はモニタのリフレッシュレートに合わせる) | 60 | v0.2.0 | 描画フレームレートの上限。垂直同期は常に有効で、この値で間引く |
 | `display.monitors` | Monitors | Display | 選択 | all / primary | all | v0.2.0 | アニメーションを表示するモニタ。primaryでも他のモニタは黒で覆う |
-| `display.one_space` | One space | Display | 真偽 | true / false | true | v0.4.0 | `display.monitors`がallのとき、すべてのモニタを囲む四角を1つの空間にし、電子レンジと食べ物がモニタをまたいで飛ぶ。数は主のモニタあたりの設定の数を、モニタの面積の合計に比べて増やす。falseはモニタごとに別の空間(v0.3.0までの動き)。primaryのときは使わない([計画0009](../plans/0009-v0.4.0-standalone-and-one-space.md)のD-1、D-2) |
+| `display.one_space` | One space | Display | 真偽 | true / false | true | v0.4.0 | `display.monitors`がallのとき、すべてのモニタを囲む四角を1つの空間にし、電子レンジと食べ物がモニタをまたいで飛ぶ。数は主のモニタあたりの設定の数を、すべてのモニタを囲む四角の面積に比べて増やす(すきまのある配置でも、モニタの上の密度を保つため)。falseはモニタごとに別の空間(v0.3.0までの動き)。primaryのときは使わない([計画0009](../plans/0009-v0.4.0-standalone-and-one-space.md)のD-1、D-2) |
 | `input.exit_sensitivity` | Mouse sensitivity | Display | 選択 | low / medium / high | medium | v0.2.0 | 終了と判定するマウス移動の閾値。スクリーン座標の物理ピクセルで、low=48、medium=16、high=4(2026-11-09に、`v0.2.0-alpha.4`の実機で、3つとも想定どおりに終わることを確かめた。計画0004のD-16) |
 | `flight.food_count` | Number of food items | Flight | 整数 | 0〜30 | 4 | v0.3.0 | 電子レンジとは別に飛ぶ食べ物の数。電子レンジの数を変えずに追加できるよう、別の項目にする |
 | `clock.enabled` | Show clock on display | Display | 真偽 | - | true | v0.3.0 | 電子レンジのLED表示に現在時刻を出す |
