@@ -154,6 +154,10 @@ impl StandaloneApp {
             .as_ref()
             .and_then(win::monitor_work_area);
         if let Some(work) = work {
+            // Onto the primary monitor first: moving there from a monitor
+            // with another scale resizes the window (WM_DPICHANGED), so the
+            // frame is measured where the window stays (review RR-1).
+            window.set_outer_position(PhysicalPosition::new(work.x, work.y));
             let (outer, inner) = (window.outer_size(), window.inner_size());
             let frame = (
                 outer.width.saturating_sub(inner.width),
