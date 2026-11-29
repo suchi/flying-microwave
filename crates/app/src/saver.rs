@@ -31,6 +31,7 @@ use flying_microwave_core::frame_loop::{Flow, next_flow, wake_times};
 use flying_microwave_core::monitors::{self, Area, Change};
 use flying_microwave_core::pacing::{FramePacer, Pace};
 use flying_microwave_core::sim::SimParams;
+use flying_microwave_core::span::{self, Space};
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, WindowEvent};
@@ -105,6 +106,19 @@ struct SaverWindow {
     stats: diag::FrameStats,
 }
 
+/// One space over the monitors of the animated windows (plan 0009, D-1,
+/// D-2): one world that every such window draws with its own projection.
+struct SharedSpace {
+    space: Space,
+    world: World,
+    /// The monitor areas and the position of the primary one among them
+    /// that `space` was made for.
+    areas: Vec<Area>,
+    primary: usize,
+    /// When `world` was last advanced.
+    last: Option<Instant>,
+}
+
 struct SaverApp {
     windows: Vec<SaverWindow>,
     // Dropped after the targets created from them (struct field order).
@@ -122,6 +136,12 @@ struct SaverApp {
     max_fps: u32,
     /// `display.monitors = "primary"`.
     only_primary: bool,
+    /// `display.one_space` with every monitor animated.
+    one_space: bool,
+    /// The one space, while `one_space` and the monitors are known.
+    shared: Option<SharedSpace>,
+    /// The primary monitor of the last check.
+    primary: Option<MonitorHandle>,
     /// The monitor list of the last check (at start, the one the windows
     /// were created for).
     known_monitors: Vec<(MonitorHandle, Area)>,
@@ -180,6 +200,9 @@ pub fn run() -> i32 {
         clock: config::Clock::default(),
         max_fps: 0,
         only_primary: false,
+        one_space: false,
+        shared: None,
+        primary: None,
         known_monitors: Vec::new(),
         skipped_monitors: 0,
         next_index: 0,
@@ -396,6 +419,8 @@ impl SaverApp {
         self.clock = config.clock;
         self.max_fps = config.display.max_fps.value();
         self.only_primary = config.display.monitors == Monitors::Primary;
+        self.one_space = config.display.one_space && !self.only_primary;
+        self.primary = primary.clone();
         self.policy = ExitPolicy::new(
             exit_policy::Mode::Screensaver,
             config.input.exit_sensitivity.threshold_px(),
@@ -416,6 +441,7 @@ impl SaverApp {
             let w = self.saver_window(index, window, monitor, animate);
             self.windows.push(w);
         }
+        self.rebuild_space();
         // Keyboard input only reaches the foreground window (see win::set_foreground).
         if let Some(hwnd) = self.windows.first().and_then(|w| win::hwnd_of(&w.window)) {
             log!("SetForegroundWindow: {}", win::set_foreground(hwnd));
@@ -552,6 +578,78 @@ impl SaverApp {
         self.close_windows(event_loop, closing);
         self.known_monitors = current;
         self.update_animation(event_loop);
+        self.primary = primary;
+        self.rebuild_space();
+    }
+
+    /// With `one_space`, makes the one space and its world again when the
+    /// monitors of the animated windows or the primary one changed, and
+    /// gives every render target its projection. Without a monitor area,
+    /// the windows go back to a world of their own.
+    fn rebuild_space(&mut self) {
+        if !self.one_space {
+            return;
+        }
+        let monitors: Vec<(Area, bool)> = self
+            .windows
+            .iter()
+            .filter(|w| w.animate)
+            .filter_map(|w| w.monitor.as_ref())
+            .map(|(m, area)| (*area, self.primary.as_ref() == Some(m)))
+            .collect();
+        let (areas, primary) = span::layout(&monitors);
+        if self
+            .shared
+            .as_ref()
+            .is_some_and(|s| s.areas == areas && s.primary == primary)
+        {
+            return;
+        }
+        let Some(space) = Space::new(&areas, primary) else {
+            if self.shared.take().is_some() {
+                log!("one space: no monitor area; each window has a world of its own");
+                self.apply_projections();
+            }
+            return;
+        };
+        let (tan_x, tan_y) = space.half_tan();
+        let params = SimParams {
+            count: space.scaled(self.params.count),
+            food_count: space.scaled(self.params.food_count),
+            ..self.params
+        };
+        log!(
+            "one space: {:?} over {} monitors (primary {primary}), {} microwaves and {} food items",
+            space.bounds(),
+            areas.len(),
+            params.count,
+            params.food_count
+        );
+        self.shared = Some(SharedSpace {
+            world: World::with_view(seed(0), tan_x, tan_y, params, self.style),
+            space,
+            areas,
+            primary,
+            last: None,
+        });
+        self.apply_projections();
+    }
+
+    /// Gives every render target the projection of its monitor in the one
+    /// space, or the one of its own aspect without it.
+    fn apply_projections(&mut self) {
+        let Some(gpu) = self.gpu.as_ref() else {
+            return;
+        };
+        for w in &mut self.windows {
+            let projection = match (&self.shared, &w.monitor) {
+                (Some(shared), Some((_, area))) => Some(shared.space.projection(*area)),
+                _ => None,
+            };
+            if let Some(target) = w.target.as_mut() {
+                target.set_projection(gpu, projection);
+            }
+        }
     }
 
     /// With `display.monitors = "primary"`, decides again which windows
@@ -749,6 +847,7 @@ impl SaverApp {
                 }
                 self.gpu = Some(gpu);
                 self.instance = Some(instance);
+                self.apply_projections();
             }
             Err(e) => log!("GPU initialization failed: {e}; keeping the black windows"),
         }
@@ -799,6 +898,10 @@ impl SaverApp {
             for w in &mut self.windows {
                 w.last_frame = None;
                 w.retry_at = None;
+            }
+            // The one world also resumes from now (N-14), as the windows do.
+            if let Some(shared) = self.shared.as_mut() {
+                shared.last = None;
             }
         } else {
             self.display_off_since = Some((Instant::now(), 0));
@@ -858,11 +961,25 @@ impl SaverApp {
             w.retry_at = Some(self.epoch + at);
             return false;
         }
-        if let Some(last) = w.last_frame {
-            w.world.advance(now - last);
-        }
+        let flyers = match self.shared.as_mut() {
+            // One space: whichever window draws advances the one world by
+            // the time since it was last advanced.
+            Some(shared) if w.monitor.is_some() => {
+                if let Some(last) = shared.last {
+                    shared.world.advance(now.saturating_duration_since(last));
+                }
+                shared.last = Some(now);
+                shared.world.instances()
+            }
+            _ => {
+                if let Some(last) = w.last_frame {
+                    w.world.advance(now - last);
+                }
+                w.world.instances()
+            }
+        };
         w.last_frame = Some(now);
-        let frame = target.draw(gpu, &w.world.instances(), led, w.pacer.frame_period());
+        let frame = target.draw(gpu, &flyers, led, w.pacer.frame_period());
         let timings = target.timings();
         w.stats.timed(timings.wait, timings.present, timings.total);
         // Incident 0035, plan 0005, D-24 (6): the attempt number is that of

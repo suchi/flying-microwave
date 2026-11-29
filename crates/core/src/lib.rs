@@ -14,3 +14,4 @@ pub mod pacing;
 pub mod rng;
 pub mod sim;
 pub mod space;
+pub mod span;

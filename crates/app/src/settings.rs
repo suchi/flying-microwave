@@ -608,6 +608,16 @@ impl SettingsApp {
                 ui.radio_value(&mut display.monitors, Monitors::Primary, "Primary only");
             },
         );
+        row(
+            ui,
+            "One space",
+            Some("With all monitors, the flyers cross from one monitor to the next."),
+            |ui| {
+                ui.add_enabled_ui(display.monitors == Monitors::All, |ui| {
+                    ui.checkbox(&mut display.one_space, "");
+                });
+            },
+        );
         let input = &mut self.form.input;
         row(
             ui,

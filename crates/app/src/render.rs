@@ -28,6 +28,7 @@ use std::time::{Duration, Instant};
 use flying_microwave_core::flight::{self, FlyerInstance, Food, Kind};
 use flying_microwave_core::pacing;
 use flying_microwave_core::sim::BODY_COLORS;
+use flying_microwave_core::space::Mat4;
 use winit::dpi::PhysicalSize;
 use winit::window::Window;
 
@@ -402,6 +403,9 @@ struct Meshes {
     led: u32,
     /// The cell of the LED image in the atlas.
     led_uv: model::UvRect,
+    /// The projection set from outside (one space over several monitors,
+    /// plan 0009); `None` uses the one of the surface aspect.
+    projection: Option<Mat4>,
 }
 
 impl Meshes {
@@ -501,6 +505,7 @@ impl Meshes {
                 bytes: Vec::new(),
                 led: 0,
                 led_uv: scene.led_uv,
+                projection: None,
             })
         })?;
         meshes.write_globals(gpu, config.width, config.height);
@@ -517,7 +522,9 @@ impl Meshes {
     }
 
     fn write_globals(&self, gpu: &Gpu, width: u32, height: u32) {
-        let projection = flight::projection(width as f32 / height as f32);
+        let projection = self
+            .projection
+            .unwrap_or_else(|| flight::projection(width as f32 / height as f32));
         let light = model::light_dir();
         let mut bytes = Vec::with_capacity(GLOBALS_BYTES as usize);
         let values = projection.0.into_iter().flatten().chain([
@@ -795,6 +802,16 @@ impl Target {
     /// present (zero when it did not present) and took in all.
     pub fn timings(&self) -> Timings {
         self.timings
+    }
+
+    /// Uses `projection` instead of the one of the surface aspect, or goes
+    /// back to that one with `None` (one space over several monitors,
+    /// plan 0009). It stays through later resizes.
+    pub fn set_projection(&mut self, gpu: &Gpu, projection: Option<Mat4>) {
+        if let Some(meshes) = &mut self.meshes {
+            meshes.projection = projection;
+            meshes.write_globals(gpu, self.config.width, self.config.height);
+        }
     }
 
     /// Reconfigures the surface for a new window size (ignored while it is zero).
