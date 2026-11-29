@@ -46,10 +46,10 @@ pub const BOUNDING_RADIUS: f32 = 1.75;
 // motion with `v0.3.0-alpha.4` (plan 0005, E-1, task 10-3).
 
 /// Vertical field of view in degrees.
-const FOV_Y_DEG: f32 = 40.0;
+pub(crate) const FOV_Y_DEG: f32 = 40.0;
 /// Near and far clip planes in body heights.
-const NEAR: f32 = 1.0;
-const FAR: f32 = 100.0;
+pub(crate) const NEAR: f32 = 1.0;
+pub(crate) const FAR: f32 = 100.0;
 /// Range of the flyer depths (distance from the camera along -z).
 const DEPTH_RANGE: (f32, f32) = (10.0, 26.0);
 /// Flight speed in body heights per second at `speed` 1.0, for every depth.
@@ -232,7 +232,14 @@ impl World {
     /// finite, positive values (`core::config` validates them).
     pub fn new(seed: u64, aspect: f32, params: SimParams, style: Style) -> Self {
         let tan_y = (FOV_Y_DEG.to_radians() / 2.0).tan();
-        let tan_x = tan_y * valid_aspect(aspect);
+        Self::with_view(seed, tan_y * valid_aspect(aspect), tan_y, params, style)
+    }
+
+    /// Creates a world like [`World::new`] for a view whose half width and
+    /// half height at depth 1 are `tan_x` and `tan_y` (for one space over
+    /// several monitors, `core::span::Space::half_tan`). Callers pass finite,
+    /// positive values.
+    pub fn with_view(seed: u64, tan_x: f32, tan_y: f32, params: SimParams, style: Style) -> Self {
         // The bounding sphere is fully outside the left plane of the view
         // once its center is farther than the radius from that plane. At
         // depth d the plane is at x = -d * tan_x, and the radius measured
@@ -523,6 +530,37 @@ mod tests {
             .filter(|i| matches!(i.kind, Kind::Food(_)))
             .count();
         (w.instances().len() - food, food)
+    }
+
+    #[test]
+    fn a_view_from_the_aspect_is_the_world_of_that_aspect() {
+        let tan_y = (FOV_Y_DEG.to_radians() / 2.0).tan();
+        let mut from_aspect = World::new(5, ASPECT, with_food(4, 2), Style::Tumbling);
+        let mut from_view =
+            World::with_view(5, tan_y * ASPECT, tan_y, with_food(4, 2), Style::Tumbling);
+        assert_eq!(from_aspect.instances(), from_view.instances());
+        from_aspect.advance(Duration::from_secs(3));
+        from_view.advance(Duration::from_secs(3));
+        assert_eq!(from_aspect.instances(), from_view.instances());
+    }
+
+    #[test]
+    fn a_wider_view_spreads_the_flyers_wider() {
+        let tan_y = (FOV_Y_DEG.to_radians() / 2.0).tan();
+        let wide = World::with_view(
+            9,
+            4.0 * tan_y * ASPECT,
+            tan_y,
+            with_food(40, 0),
+            Style::Level,
+        );
+        let max_x = wide
+            .instances()
+            .iter()
+            .map(|i| (i.position.x / -i.position.z).abs())
+            .fold(0.0_f32, f32::max);
+        // Some flyer is farther out than the edge of a view of one screen.
+        assert!(max_x > tan_y * ASPECT, "{max_x}");
     }
 
     #[test]
