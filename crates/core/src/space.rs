@@ -196,6 +196,27 @@ impl Mat4 {
         ])
     }
 
+    /// Right-handed perspective projection of an off-center view to wgpu
+    /// clip space (depth 0..1). `left`, `right`, `bottom` and `top` are the
+    /// edges of the view on the near plane; a view centered on the axis is
+    /// [`Mat4::perspective`].
+    pub fn frustum(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) -> Mat4 {
+        let width = right - left;
+        let height = top - bottom;
+        let range = near - far;
+        Mat4([
+            [2.0 * near / width, 0.0, 0.0, 0.0],
+            [0.0, 2.0 * near / height, 0.0, 0.0],
+            [
+                (right + left) / width,
+                (top + bottom) / height,
+                far / range,
+                -1.0,
+            ],
+            [0.0, 0.0, near * far / range, 0.0],
+        ])
+    }
+
     /// Transforms the point `p` (w = 1) and returns x, y, z and w.
     pub fn transform(&self, p: Vec3) -> [f32; 4] {
         let m = &self.0;
@@ -394,5 +415,41 @@ mod tests {
         assert!(width(10.0) > width(20.0));
         // Twice as far is half as wide.
         assert!((width(10.0) - 2.0 * width(20.0)).abs() < EPS);
+    }
+
+    #[test]
+    fn a_centered_frustum_is_the_perspective() {
+        let fov_y = 40.0_f32.to_radians();
+        let aspect = 16.0 / 9.0;
+        let (near, far) = (1.0, 100.0);
+        let top = near * (fov_y / 2.0).tan();
+        let right = top * aspect;
+        let f = Mat4::frustum(-right, right, -top, top, near, far);
+        let p = Mat4::perspective(fov_y, aspect, near, far);
+        for (column_f, column_p) in f.0.iter().zip(p.0.iter()) {
+            for (a, b) in column_f.iter().zip(column_p.iter()) {
+                assert!((a - b).abs() < EPS, "{f:?} {p:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_off_center_frustum_maps_its_edges_to_the_screen_edges() {
+        // The right half of a symmetric view: left edge at the view center.
+        let (near, far) = (1.0, 100.0);
+        let f = Mat4::frustum(0.0, 0.5, -0.25, 0.75, near, far);
+        let d = 20.0;
+        let left_bottom = ndc(&f, Vec3::new(0.0, -0.25 * d, -d));
+        let right_top = ndc(&f, Vec3::new(0.5 * d, 0.75 * d, -d));
+        assert!(
+            (left_bottom.x + 1.0).abs() < EPS && (left_bottom.y + 1.0).abs() < EPS,
+            "{left_bottom:?}"
+        );
+        assert!(
+            (right_top.x - 1.0).abs() < EPS && (right_top.y - 1.0).abs() < EPS,
+            "{right_top:?}"
+        );
+        assert!(ndc(&f, Vec3::new(0.0, 0.0, -near)).z.abs() < 1e-6);
+        assert!((ndc(&f, Vec3::new(0.0, 0.0, -far)).z - 1.0).abs() < 1e-6);
     }
 }
