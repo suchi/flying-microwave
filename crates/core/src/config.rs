@@ -16,7 +16,7 @@ use crate::flight::Style;
 use crate::sim::SimParams;
 
 /// The `schema_version` this version writes.
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 /// Files larger than this are not read at all (SEC-4).
 pub const MAX_FILE_BYTES: usize = 64 * 1024;
 
@@ -89,12 +89,25 @@ impl Default for Flight {
 }
 
 /// The `[display]` table.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Display {
     /// `display.max_fps`.
     pub max_fps: MaxFps,
     /// `display.monitors`.
     pub monitors: Monitors,
+    /// `display.one_space`: with every monitor showing the animation, the
+    /// monitors make one space the flyers cross (plan 0009, D-2).
+    pub one_space: bool,
+}
+
+impl Default for Display {
+    fn default() -> Self {
+        Display {
+            max_fps: MaxFps::default(),
+            monitors: Monitors::default(),
+            one_space: true,
+        }
+    }
 }
 
 /// The `[input]` table.
@@ -326,6 +339,12 @@ impl Loaded {
                     |v| v.as_str().and_then(Monitors::from_name),
                     defaults.display.monitors,
                 ),
+                one_space: reader.choice(
+                    display,
+                    "display.one_space",
+                    Value::as_bool,
+                    defaults.display.one_space,
+                ),
             },
             input: Input {
                 exit_sensitivity: reader.choice(
@@ -500,6 +519,7 @@ struct FlightV1 {
 struct DisplayV1 {
     max_fps: u32,
     monitors: &'static str,
+    one_space: bool,
 }
 
 #[derive(Serialize)]
@@ -525,6 +545,7 @@ pub fn to_toml(config: &Config) -> String {
         display: DisplayV1 {
             max_fps: config.display.max_fps.value(),
             monitors: config.display.monitors.name(),
+            one_space: config.display.one_space,
         },
         input: InputV1 {
             exit_sensitivity: config.input.exit_sensitivity.name(),
@@ -567,6 +588,7 @@ mod tests {
         assert_eq!(c.flight.food_count, 4);
         assert_eq!(c.display.max_fps.value(), 60);
         assert_eq!(c.display.monitors, Monitors::All);
+        assert!(c.display.one_space);
         assert_eq!(c.input.exit_sensitivity, ExitSensitivity::Medium);
         assert!(c.clock.enabled);
         assert_eq!(c.clock.format, ClockFormat::H24);
@@ -648,7 +670,7 @@ mod tests {
         let c = config(
             "schema_version = 2\n\
              [flight]\ncount = 30\nspeed = 2.5\nscale = 0.75\nstyle = \"level\"\nfood_count = 0\n\
-             [display]\nmax_fps = 0\nmonitors = \"primary\"\n\
+             [display]\nmax_fps = 0\nmonitors = \"primary\"\none_space = false\n\
              [input]\nexit_sensitivity = \"high\"\n\
              [clock]\nenabled = false\nformat = \"12h\"\n",
         );
@@ -664,7 +686,8 @@ mod tests {
                 },
                 display: Display {
                     max_fps: MaxFps::MatchMonitor,
-                    monitors: Monitors::Primary
+                    monitors: Monitors::Primary,
+                    one_space: false,
                 },
                 input: Input {
                     exit_sensitivity: ExitSensitivity::High
@@ -871,6 +894,7 @@ mod tests {
             config("[display]\nmonitors = 1").display.monitors,
             Monitors::All
         );
+        assert!(config("[display]\none_space = \"no\"").display.one_space);
         assert_eq!(
             config("[input]\nexit_sensitivity = { level = \"high\" }")
                 .input
@@ -919,15 +943,17 @@ mod tests {
 
     #[test]
     fn a_newer_schema_uses_the_readable_items_and_asks_before_writing() {
-        let loaded = load("schema_version = 3\n[flight]\ncount = 9\nwings = 2\n");
+        let loaded = load("schema_version = 4\n[flight]\ncount = 9\nwings = 2\n");
         assert_eq!(loaded.config.flight.count, 9);
-        assert_eq!(loaded.newer_schema, Some(3));
+        assert_eq!(loaded.newer_schema, Some(4));
     }
 
     #[test]
     fn the_current_or_no_schema_version_needs_no_confirmation() {
-        // Why 2: v0.3.0 added items (ADR-0027); files of v0.2.0 are 1.
-        assert_eq!(SCHEMA_VERSION, 2);
+        // Why 3: v0.4.0 added display.one_space (ADR-0027, plan 0009 D-2);
+        // files of v0.3.0 are 2 and files of v0.2.0 are 1.
+        assert_eq!(SCHEMA_VERSION, 3);
+        assert_eq!(load("schema_version = 3").newer_schema, None);
         assert_eq!(load("schema_version = 2").newer_schema, None);
         assert_eq!(load("schema_version = 1").newer_schema, None);
         assert_eq!(load("[flight]\ncount = 3").newer_schema, None);
@@ -954,7 +980,7 @@ mod tests {
     fn the_defaults_are_written_as_in_the_specification() {
         assert_eq!(
             to_toml(&Config::default()),
-            "schema_version = 2\n\
+            "schema_version = 3\n\
              \n\
              [flight]\n\
              count = 12\n\
@@ -966,6 +992,7 @@ mod tests {
              [display]\n\
              max_fps = 60\n\
              monitors = \"all\"\n\
+             one_space = true\n\
              \n\
              [input]\n\
              exit_sensitivity = \"medium\"\n\
@@ -989,6 +1016,7 @@ mod tests {
             display: Display {
                 max_fps: MaxFps::MatchMonitor,
                 monitors: Monitors::Primary,
+                one_space: false,
             },
             input: Input {
                 exit_sensitivity: ExitSensitivity::Low,
