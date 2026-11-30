@@ -32,6 +32,8 @@ mod render;
 mod saver;
 #[cfg(windows)]
 mod settings;
+#[cfg(windows)]
+mod standalone;
 // Used by the Windows modes; tested on every host.
 #[cfg_attr(not(windows), allow(dead_code))]
 mod storage;
@@ -75,15 +77,7 @@ fn run(mode: Mode) -> i32 {
         }
         Mode::Preview { parent } => preview::run(parent),
         Mode::Settings { owner } => settings::run(owner),
-        // UI labels are English (AGENTS.md, language rules).
-        Mode::Standalone { .. } => {
-            win::message_box(
-                "Running Flying Microwave as an app is not available yet.\n\
-                 Install FlyingMicrowave.scr as a screensaver to use it.",
-                "Flying Microwave",
-            );
-            0
-        }
+        Mode::Standalone { fullscreen } => standalone::run(fullscreen),
     }
 }
 
