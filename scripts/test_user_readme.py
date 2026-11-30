@@ -21,6 +21,8 @@ SETTINGS = ROOT / "crates" / "app" / "src" / "settings.rs"
 README = ROOT / "packaging" / "windows" / "README.md"
 # `row(ui, "Label", ...)`, with or without line breaks between the arguments.
 ROW = re.compile(r"\brow\(\s*ui\s*,\s*\"([^\"]+)\"")
+# Every call of `row`, whatever its label; the definition (`fn row(`) is not a call.
+CALL = re.compile(r"(?<!fn )\brow\(")
 # The headings of the settings sections, in the order of the README.
 SECTIONS = ("### 設定", "### Settings")
 # The window has had at least these rows since v0.3.0; fewer means that ROW
@@ -52,6 +54,11 @@ def errors(source, readme):
     rows = labels(source)
     if len(rows) < MIN_ROWS:
         found.append(f"only {len(rows)} rows found in the settings window; the pattern may be out of date")
+    calls = len(CALL.findall(source))
+    if calls != len(rows):
+        found.append(
+            f"{calls} calls of row, but {len(rows)} labels found; a label that is not a string literal is not checked"
+        )
     for heading in SECTIONS:
         text = section(readme, heading)
         if text is None:
@@ -86,6 +93,15 @@ class FunctionTest(unittest.TestCase):
         source = self.SOURCE * MIN_ROWS
         readme = "### 設定\n\n速さ(Speed)\n\n### Settings\n\nthe speed, and one space\n"
         self.assertEqual(errors(source, readme), ["'### 設定' does not name the item 'One space'"] * MIN_ROWS)
+
+    def test_a_row_whose_label_is_not_a_literal_is_reported(self):
+        source = 'row(ui, "Speed", None, |ui| {});' * MIN_ROWS + "row(ui, LABEL, None, |ui| {});"
+        source += "fn row(ui: &mut Ui, label: &str) {}"
+        readme = "### 設定\n\nSpeed\n\n### Settings\n\nSpeed\n"
+        self.assertEqual(
+            errors(source, readme),
+            [f"{MIN_ROWS + 1} calls of row, but {MIN_ROWS} labels found; a label that is not a string literal is not checked"],
+        )
 
     def test_too_few_rows_are_reported(self):
         readme = "### 設定\n\nSpeed One space\n\n### Settings\n\nSpeed One space\n"
