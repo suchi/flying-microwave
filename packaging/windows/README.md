@@ -38,7 +38,7 @@ Flying Microwave は、電子レンジが画面を飛び回る Windows 用のス
 
 ### アプリとして動かす
 
-`FlyingMicrowave.exe` をダブルクリックすると、電子レンジがウィンドウの中を飛ぶアプリとして動きます。スクリーン セーバーとしてインストールしなくても使えます。使う設定は、スクリーン セーバーと同じです。
+`FlyingMicrowave.exe` をダブルクリックすると、電子レンジがウィンドウの中を飛ぶアプリとして動きます。スクリーン セーバーとしてインストールしなくても使えます。設定は、スクリーン セーバーと同じ設定ファイルを使います(Monitors、One space、Mouse sensitivity は、アプリでは使いません。全画面は、ウィンドウのあるモニターだけを覆います)。
 
 - F11 キーで全画面に切り替えます。もう一度 F11 キーを押すか、Esc キーを押すと、ウィンドウに戻ります。
 - S キーで設定画面を開きます(全画面のときは、先にウィンドウに戻ります)。設定画面を閉じると、保存した設定がアプリに反映されます。
@@ -113,7 +113,7 @@ Click OK to save, or Cancel to discard your changes. Defaults restores the defau
 
 ### Run as an app
 
-Double-click `FlyingMicrowave.exe` to run it as an app, with the microwaves flying in a window. You do not need to install it as a screen saver for this. The app uses the same settings as the screen saver.
+Double-click `FlyingMicrowave.exe` to run it as an app, with the microwaves flying in a window. You do not need to install it as a screen saver for this. The app reads the same settings file as the screen saver (Monitors, One space and Mouse sensitivity do not apply to the app; full screen covers only the monitor the window is on).
 
 - Press F11 to switch to full screen. Press F11 again, or Esc, to go back to the window.
 - Press S to open the settings window (in full screen, the app goes back to the window first). When you close the settings window, the app uses the settings you saved.
