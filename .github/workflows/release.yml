@@ -249,6 +249,8 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path package | Out-Null
           Copy-Item 'target/${{ matrix.target }}/release/flying-microwave.exe' package/FlyingMicrowave.scr
+          # The same executable as an app (plan 0008, D-3; ADR-0032).
+          Copy-Item 'target/${{ matrix.target }}/release/flying-microwave.exe' package/FlyingMicrowave.exe
           Copy-Item LICENSE package/LICENSE.txt
           Copy-Item packaging/windows/README.md package/README.md
 
@@ -332,11 +334,11 @@ jobs:
           for arch in x64; do
             gh run download "$GITHUB_RUN_ID" --name "build-$arch" --dir "pkg-$arch"
             cp licenses/THIRD-PARTY-LICENSES.txt "pkg-$arch/"
-            if [[ $(ls -A "pkg-$arch" | wc -l) -ne 5 ]]; then
-              echo "$arch のzipに入れるファイルが5つではない: $(ls -A "pkg-$arch")" >&2
+            if [[ $(ls -A "pkg-$arch" | wc -l) -ne 6 ]]; then
+              echo "$arch のzipに入れるファイルが6つではない: $(ls -A "pkg-$arch")" >&2
               exit 1
             fi
-            for f in FlyingMicrowave.scr README.md LICENSE.txt THIRD-PARTY-LICENSES.txt "FlyingMicrowave-$version-windows-$arch.spdx.json"; do
+            for f in FlyingMicrowave.scr FlyingMicrowave.exe README.md LICENSE.txt THIRD-PARTY-LICENSES.txt "FlyingMicrowave-$version-windows-$arch.spdx.json"; do
               if [[ ! -f "pkg-$arch/$f" ]]; then
                 echo "$arch のzipに入れる $f がない" >&2
                 exit 1

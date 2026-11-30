@@ -147,3 +147,4 @@
 | [0046](incidents/0046-release-premise-without-diffing-the-last-tag.md) | 前の版のタグからの変更を確かめずに、正式なリリースの中身を「試作版と同じ機能」と書いた |
 | [0047](incidents/0047-exchange-written-into-decision-records.md) | 決定の記録に、会話のやり取りを書いた |
 | [0048](incidents/0048-security-file-edits-not-batched.md) | セキュリティ設定のファイルを小分けに編集し、承認の確認を何度も求めた |
+| [0049](incidents/0049-settings-item-missing-from-user-readme.md) | 設定の項目を加えたときに、利用者向けREADMEを直さずにマージした |
