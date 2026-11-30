@@ -6,7 +6,7 @@
 
 ### 概要
 
-Flying Microwave は、電子レンジが画面を飛び回る Windows 用のスクリーン セーバーです。古典的な「空飛ぶトースター」のスクリーン セーバーに着想を得た独自の作品で、その作者や権利者とは提携・承認などの関係はありません。
+Flying Microwave は、電子レンジが画面を飛び回る Windows 用のスクリーン セーバーです。古典的な「空飛ぶトースター」のスクリーン セーバーに着想を得た独自の作品で、その作者や権利者とは提携・承認などの関係はありません。ウィンドウや全画面で動くアプリとしても使えます。
 
 ### 動作環境
 
@@ -31,10 +31,20 @@ Flying Microwave は、電子レンジが画面を飛び回る Windows 用のス
 スクリーン セーバーの設定を開き、FlyingMicrowave を選んで [設定] をクリックすると、設定画面が開きます。
 
 - Flight: 電子レンジの数(Number of microwaves)、一緒に飛ぶ食べ物の数(Number of food items)、速さ(Speed)、大きさ(Size)、飛び方(Flight style。Tumbling では、それぞれ違う向きで回転しながら飛び、Level では、食べ物も含めてすべて同じ向きで飛びます)。
-- Display: フレームレートの上限(Frame rate limit)、表示するモニター(Monitors。Primary only では、ほかのモニターは黒で覆います)、マウスの感度(Mouse sensitivity。終わらせるのに必要なマウスの移動の量)、時計の表示(Show clock on display)と形式(Clock format。24-hour または 12-hour。12-hour では、午後は左下の点が光ります)。
+- Display: フレームレートの上限(Frame rate limit)、表示するモニター(Monitors。Primary only では、ほかのモニターは黒で覆います)、すべてのモニターを 1 つの空間にするか(One space。All monitors のときに選べます。オンでは、電子レンジと食べ物がモニターからモニターへ飛び移ります)、マウスの感度(Mouse sensitivity。終わらせるのに必要なマウスの移動の量)、時計の表示(Show clock on display)と形式(Clock format。24-hour または 12-hour。12-hour では、午後は左下の点が光ります)。
 - About: 版、ライセンス、プロジェクトの URL、依存しているライブラリのライセンス表記。
 
 [OK] で保存し、[Cancel] で変更を捨てます。[Defaults] で既定値に戻します。設定は `%APPDATA%\FlyingMicrowave\config.toml` に保存され、次にスクリーン セーバーが起動したときから使われます。
+
+### アプリとして動かす
+
+`FlyingMicrowave.exe` をダブルクリックすると、電子レンジがウィンドウの中を飛ぶアプリとして動きます。スクリーン セーバーとしてインストールしなくても使えます。使う設定は、スクリーン セーバーと同じです。
+
+- F11 キーで全画面に切り替えます。もう一度 F11 キーを押すか、Esc キーを押すと、ウィンドウに戻ります。
+- S キーで設定画面を開きます(全画面のときは、先にウィンドウに戻ります)。設定画面を閉じると、保存した設定がアプリに反映されます。
+- ウィンドウを閉じると終わります。キーやマウスの操作では終わりません。
+- 全画面のあいだは、ディスプレイの電源が切れないようにします。マウス ポインターは、マウスを動かしたあと 3 秒間だけ表示します。
+- コマンド ラインで `FlyingMicrowave.exe --fullscreen` と起動すると、全画面で始まります。
 
 ### アンインストール
 
@@ -44,13 +54,13 @@ Flying Microwave は、電子レンジが画面を飛び回る Windows 用のス
 
 ### 既知の制限
 
-- このファイルにはコード署名がありません。Windows の SmartScreen が警告を表示することがあり、Smart App Control が強制モードの環境ではブロックされる可能性が高いです。
+- これらのファイルにはコード署名がありません。Windows の SmartScreen が警告を表示することがあり、Smart App Control が強制モードの環境ではブロックされる可能性が高いです。
 - 管理されている PC では、グループ ポリシーによってスクリーン セーバーを選べない場合があります。
 - スクリーン セーバーの画面が前面に出なかった場合は、キーを押しても終わりません。押したキーが、画面の後ろにあるアプリに届くことがあります。その場合は、マウスを動かすかクリックして終わらせてください。
 - 設定画面は、スクリーン リーダーに対応していません。About のプロジェクトの URL は文字として表示し、クリックしても開きません。
-- 設定画面を開けないとき(GPU が使えないときや、描画の準備が 15 秒で終わらないときなど)は、メッセージを表示して終了します。
+- 設定画面やアプリを開けないとき(GPU が使えないときや、描画の準備が 15 秒で終わらないときなど)は、メッセージを表示して終了します。
 - 新しい版で保存した設定ファイルを、この版の設定画面で保存すると、この版が知らない項目は消えます。保存の前に、設定画面の中で警告します。
-- 全画面では、設定ファイルの読み込みに 0.5 秒より長くかかったときは、その回は既定の設定で動きます。
+- スクリーン セーバーの全画面では、設定ファイルの読み込みに 0.5 秒より長くかかったときは、その回は既定の設定で動きます。
 
 ### プライバシー
 
@@ -71,7 +81,7 @@ Flying Microwave は MIT ライセンスで公開しています(`LICENSE.txt` �
 
 ### What it is
 
-Flying Microwave is a Windows screen saver in which microwave ovens fly across your screen. It is inspired by the classic flying-toaster screen savers, and is an independent work that is not affiliated with or endorsed by their creators or rights holders.
+Flying Microwave is a Windows screen saver in which microwave ovens fly across your screen. It is inspired by the classic flying-toaster screen savers, and is an independent work that is not affiliated with or endorsed by their creators or rights holders. It can also be run as an app, in a window or in full screen.
 
 ### Requirements
 
@@ -96,10 +106,20 @@ In Screen Saver Settings, the screen saver is listed as "FlyingMicrowave" (the n
 Open Screen Saver Settings, select FlyingMicrowave, and click Settings to open the settings dialog.
 
 - Flight: the number of microwaves, the number of food items flying with them, their speed, their size, and the flight style (with "Tumbling", each one tumbles in its own way; with "Level", all of them, the food included, face the same way).
-- Display: the frame rate limit, the monitors to use (with "Primary only", the other monitors are covered in black), the mouse sensitivity (how far the mouse must move to end the screen saver), and the clock on the microwaves (Show clock on display, and Clock format: 24-hour or 12-hour; with 12-hour, the dot at the lower left lights in the afternoon).
+- Display: the frame rate limit, the monitors to use (with "Primary only", the other monitors are covered in black), whether all the monitors make one space (One space, available with "All monitors"; when it is on, the microwaves and the food cross from one monitor to the next), the mouse sensitivity (how far the mouse must move to end the screen saver), and the clock on the microwaves (Show clock on display, and Clock format: 24-hour or 12-hour; with 12-hour, the dot at the lower left lights in the afternoon).
 - About: the version, the license, the project URL, and the license notices of the libraries it depends on.
 
 Click OK to save, or Cancel to discard your changes. Defaults restores the default values. The settings are saved to `%APPDATA%\FlyingMicrowave\config.toml` and are used from the next time the screen saver starts.
+
+### Run as an app
+
+Double-click `FlyingMicrowave.exe` to run it as an app, with the microwaves flying in a window. You do not need to install it as a screen saver for this. The app uses the same settings as the screen saver.
+
+- Press F11 to switch to full screen. Press F11 again, or Esc, to go back to the window.
+- Press S to open the settings window (in full screen, the app goes back to the window first). When you close the settings window, the app uses the settings you saved.
+- Close the window to exit. Keys and the mouse do not end the app.
+- While in full screen, the app keeps the display from turning off. The mouse pointer is shown only for 3 seconds after you move the mouse.
+- To start in full screen, run `FlyingMicrowave.exe --fullscreen` from a command line.
 
 ### Uninstall
 
@@ -109,13 +129,13 @@ Click OK to save, or Cancel to discard your changes. Defaults restores the defau
 
 ### Known limitations
 
-- The file is not code-signed. Windows SmartScreen may show a warning, and Smart App Control in enforcement mode is likely to block it.
+- The files are not code-signed. Windows SmartScreen may show a warning, and Smart App Control in enforcement mode is likely to block it.
 - Group Policy on managed PCs may prevent you from choosing a screen saver.
 - If the screen saver could not come to the front, pressing a key does not end it, and the key may reach the app behind the screen. In that case, move or click the mouse to end it.
 - The settings window does not support screen readers. The project URL in the About tab is shown as text and does not open when clicked.
-- If the settings window cannot be opened (for example, when no GPU is available, or when the preparation for drawing does not finish within 15 seconds), a message is shown and the program exits.
+- If the settings window or the app cannot be opened (for example, when no GPU is available, or when the preparation for drawing does not finish within 15 seconds), a message is shown and the program exits.
 - If you save, in this version's settings window, a settings file that a newer version wrote, the items this version does not know are removed. The settings window warns you before saving.
-- In full screen, if reading the settings file takes longer than 0.5 seconds, the screen saver uses the default settings that time.
+- When the screen saver runs in full screen, if reading the settings file takes longer than 0.5 seconds, it uses the default settings that time.
 
 ### Privacy
 
