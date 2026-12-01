@@ -79,3 +79,4 @@
 | [0047](0047-exchange-written-into-decision-records.md) | 決定の記録に、会話のやり取りを書いた | 2026-11-27 |
 | [0048](0048-security-file-edits-not-batched.md) | セキュリティ設定のファイルを小分けに編集し、承認の確認を何度も求めた | 2026-11-29 |
 | [0049](0049-settings-item-missing-from-user-readme.md) | 設定の項目を加えたときに、利用者向けREADMEを直さずにマージした | 2026-11-30 |
+| [0050](0050-review-request-dropped-required-checks.md) | レビューの依頼文から手順の観点が抜け、オンボーディングを直さずに単独アプリをマージした | 2026-12-01 |
