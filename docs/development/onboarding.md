@@ -1,6 +1,6 @@
 # 開発参加者向けオンボーディング
 
-- ステータス: 2026-11-27時点。v0.1.0・v0.1.1・v0.2.0(Phase 2。設定画面)と、v0.3.0の試作版(`v0.3.0-alpha.1`〜`v0.3.0-alpha.5`)と、v0.3.0(Phase 3。見た目と時計)を公開した(v0.2.0は2026-11-10、v0.3.0は2026-11-27に公開。v0.2.0の実機での確認の項目ごとの記録は、計画0004のD-14・D-16にあり、確かめなかった項目はIssue #59で追う)。次はPhase 4。実態が変わったら更新する
+- ステータス: 2026-12-01時点。v0.1.0・v0.1.1・v0.2.0(Phase 2。設定画面)と、v0.3.0の試作版(`v0.3.0-alpha.1`〜`v0.3.0-alpha.5`)と、v0.3.0(Phase 3。見た目と時計)を公開した(v0.2.0は2026-11-10、v0.3.0は2026-11-27に公開。v0.2.0の実機での確認の項目ごとの記録は、計画0004のD-14・D-16にあり、確かめなかった項目はIssue #59で追う)。いまはv0.4.0(単独アプリと、複数のモニタを1つの空間にする機能。[計画0009](../plans/0009-v0.4.0-standalone-and-one-space.md))の試作版を準備している。実態が変わったら更新する
 - 対象: 後から参加する開発者(人間・AIエージェント)
 - 関連: [README](../../README.md)、[AGENTS.md](../../AGENTS.md)、[ドキュメント一覧](../README.md)
 
@@ -13,7 +13,7 @@
 | 開発環境の準備 | [5.1](#51-ローカルでのビルドとテスト)の前提のツール | 整備済み |
 | ビルド | [5.1](#51-ローカルでのビルドとテスト) | 整備済み |
 | テスト(自動テスト。Rustのテスト、スクリプトの単体テスト、ワークフローの検査) | [5.1](#51-ローカルでのビルドとテスト)、[8](#8-windows実機での確認) | 整備済み |
-| 実行と動作確認(`/s`・`/c`・`/p`と長いオプション) | [5.2](#52-実行と動作確認) | 整備済み |
+| 実行と動作確認(`/s`・`/c`・`/p`と長いオプション、単独アプリ) | [5.2](#52-実行と動作確認) | 整備済み |
 | ログの確認 | [5.3](#53-ログとデバッグ) | 整備済み |
 | デバッガによるデバッグ | [5.3](#53-ログとデバッグ) | 整備済み |
 | トラブルシューティング | [5.4](#54-トラブルシューティング) | 整備済み |
@@ -31,9 +31,9 @@ Flying Microwaveは、電子レンジが画面を飛ぶWindowsスクリーンセ
 現在の状況:
 
 - 実装計画: 合意済み。[0001: 初期実装計画](../plans/0001-initial-implementation-plan.md)に従って進める
-- いまの作業: Phase 3(見た目と時計。[計画0001](../plans/0001-initial-implementation-plan.md)、[計画0005](../plans/0005-v0.3.0-visuals-and-clock.md))は完了し、2026-11-27にv0.3.0を公開した。v0.3.0は`v0.3.0-alpha.5`の機能に、アイコンの変更と依存の更新を加えたもので、実機での確認を待たずに出した(計画0005のD-49)。確かめていない項目は、CHANGELOGのv0.3.0の既知の制限にある。利用者向けのランディングページを、v0.3.0の機能に合わせる([計画0006](../plans/0006-landing-page.md)の作業8)。v0.2.0で確かめなかった項目は、Issue #59で追う
-- 次の作業: Phase 4(時間的に変化する演出、v0.4.0)。計画を作って合意してから実装する
-- コード: `/s`の全画面と`/p`のプレビュー枠で、3Dの電子レンジが、それぞれ違う向きで回転しながら飛び(設定で、全機が同じ向きで飛ぶ表現(Level)も選べる)、食べ物(弁当、ポップコーンの袋、マグカップ、肉まん)も一緒に飛び、LEDに現在時刻を出す。`/c`などで設定画面が開き、設定は`/s`と`/p`に反映される(`crates/core`と`crates/app`。スモークテストは`crates/smoke`)
+- いまの作業: v0.4.0([計画0009](../plans/0009-v0.4.0-standalone-and-one-space.md))。1つの空間、単独アプリ、配布物(作業2〜5)を実装し、試作版`v0.4.0-alpha.1`で実機での確認(作業6)を行う。その前のPhase 3(見た目と時計。[計画0005](../plans/0005-v0.3.0-visuals-and-clock.md))は完了し、2026-11-27にv0.3.0を公開した(実機での確認を待たずに出した。計画0005のD-49。確かめていない項目は、CHANGELOGのv0.3.0の既知の制限にある)。v0.2.0で確かめなかった項目は、Issue #59で追う
+- 次の作業: v0.4.0の正式なリリース(計画0009の作業7)のあと、v0.5.0(3Dの衝突と跳ね返り)。元のPhase 4(時間的に変化する演出)は、そのあとにする([計画0008](../plans/0008-agents-md-reorganization.md)のD-1)。どれも、計画を作って合意してから実装する
+- コード: `/s`の全画面と`/p`のプレビュー枠で、3Dの電子レンジが、それぞれ違う向きで回転しながら飛び(設定で、全機が同じ向きで飛ぶ表現(Level)も選べる)、食べ物(弁当、ポップコーンの袋、マグカップ、肉まん)も一緒に飛び、LEDに現在時刻を出す。`/s`では、既定ですべてのモニタを1つの空間にし、モニタをまたいで飛ぶ(`display.one_space`)。拡張子が`.exe`のときの引数なしの起動と`--window`、`--fullscreen`では、単独アプリとして、枠のあるウィンドウか全画面で動く。`/c`などで設定画面が開き、設定は`/s`、`/p`、単独アプリに反映される(`crates/core`と`crates/app`。スモークテストは`crates/smoke`で、単独アプリは含まない)
 - ライセンス: MIT([LICENSE](../../LICENSE)、[ADR-0005](../adr/0005-license-mit.md))
 - リリース: 基本機能から段階的に実装し、フェーズごとにセマンティックバージョニングでGitHub Releaseを公開する。最初のリリースはv0.1.0(Phase 1)
 - 公開: ドキュメントやコミットは、公開される前提で書く
@@ -222,25 +222,26 @@ python3 -I scripts/check_hooks.py
 
 引数ごとの動作:
 
-- `flying-microwave.exe /s`: スクリーンセーバーとして、すべてのモニタを覆って動く。キーの押下、マウスのボタンやホイール、タッチ、マウスを16ピクセル以上動かしたとき、ほかのウィンドウが前面に出たときに終了する。起動直後の0.5秒間のマウスの動きは無視する。
+- `flying-microwave.exe /s`: スクリーンセーバーとして、すべてのモニタを覆って動く。キーの押下、マウスのボタンやホイール、タッチ、マウスを16ピクセル以上動かしたとき、ほかのウィンドウが前面に出たときに終了する。起動直後の0.5秒間のマウスの動きは無視する。`display.monitors`がallで`display.one_space`がtrue(既定)のときは、すべてのモニタを囲む四角を1つの空間にし、電子レンジと食べ物がモニタをまたいで飛ぶ。数は、設定の数に、主のモニタの面積に対する囲む四角の面積の比を掛けたものになる(計画0009のD-1)。`display.one_space`がfalseのときは、モニタごとに別の空間になる。
 - `flying-microwave.exe /c`: 設定画面(eframe)を表示する。前面のウィンドウをオーナーにして、閉じるまで無効にする(`/c:<番号>`では、その番号のウィンドウ)。`.scr`を引数なしで起動したときは、オーナーなしで表示する。設定は`%APPDATA%\FlyingMicrowave\config.toml`に保存する。ローカルで動作を確認するときに本当の設定を書き換えないよう、環境変数`FLYING_MICROWAVE_CONFIG_DIR`に、ドライブ文字で始まる絶対パスのフォルダを指定すると、その下の`config.toml`を使う。それ以外の値(相対パス、UNCのパスなど)を指定したときは、本当の設定ファイルを使わずにエラーにする(読み込みでは既定値で動き、保存では画面にエラーを示す。[ADR-0027](../adr/0027-settings-file-handling-from-v0.3.0.md)のE-1)。設定画面を開けないときは、メッセージボックスを表示して終了コード7で終わる。
 - `flying-microwave.exe /p <ウィンドウの番号>`: 指定したウィンドウのクライアント領域に子ウィンドウを作り、プレビューを表示する。入力は無視し、親のウィンドウが閉じられたとき(500ミリ秒ごとに確かめる)か、自分のウィンドウが閉じられたときに終了する。ウィンドウの番号はスクリーンセーバーの設定画面が渡すので、通常はスクリーンセーバーの設定画面のプレビュー枠で確かめる(5.1の手順4)。番号が有効なウィンドウでないときは、何も表示せず終了コード2で終わる。番号がないか数字でないときは、オーナーなしの設定画面になる。
 - `/s`がすでに実行されている間に起動すると、何も表示せずにすぐ終わる(単一起動。N-15)。
 - 認識できない最初の引数: オーナーなしの設定画面になる。
-- `--settings`: オーナーなしの設定画面になる。`--window`と`--fullscreen`: 単独アプリとしてはまだ実行できない旨のメッセージになる(単独アプリはPhase 6で判断する)。
-- 引数なしの`flying-microwave.exe`: 単独アプリとしてはまだ実行できない旨のメッセージを表示する。
+- `--settings`: オーナーなしの設定画面になる。
+- `--window`、または引数なしの`flying-microwave.exe`(拡張子が`.exe`のとき): 単独アプリとして、枠のあるウィンドウで動く(計画0009、[ADR-0032](../adr/0032-standalone-app-without-display-policies.md))。ウィンドウの中身は1280x720で、主のモニタの作業領域に収まらないときは同じ縦横比で小さくし、作業領域の真ん中に置く。F11で全画面(ウィンドウのあるモニタだけを覆う)とウィンドウを切り替え、全画面ではEscでもウィンドウに戻る。Sで、同じ実行ファイルを`--settings`で別のプロセスとして起動し(全画面のときは先にウィンドウに戻す)、そのプロセスが終わったら設定ファイルを読み直して反映する。全画面のあいだだけディスプレイのスリープを止め、マウスのカーソルは動かしてから3秒だけ表示する。入力では終わらず、ウィンドウを閉じると終了コード0で終わる。設定ファイルは書き込まず、`display.monitors`、`display.one_space`、`input.exit_sensitivity`は使わない。多重起動は止めない。ウィンドウかGPUの準備に失敗したときは、メッセージボックスを表示して終了コード4で、GPUの準備が15秒で終わらないときは終了コード6で、イベントループを作れないか、イベントループが失敗したときは終了コード1で終わる。単独アプリの主なログの行は`standalone`で始まる(終了は`standalone exit: <理由> (exit code <コード>)`)。
+- `--fullscreen`: 単独アプリを全画面で始める。
 - スクリーンセーバーの設定画面から動作を確認するには、5.1の手順4のとおり`.scr`にしてインストールする。
 
 ### 5.3 ログとデバッグ
 
 - コンソールはない。スクリーンセーバーなので、デバッグのビルドでもコンソールを開かない(`main.rs`の`windows_subsystem = "windows"`)。`println!`や`eprintln!`の出力は見えない。
-- ログ: 診断の情報は`%TEMP%\flying-microwave.log`に書く(`crates/app/src/log.rs`。正確には`std::env::temp_dir()`の場所で、Windowsでは環境変数`TMP`を`TEMP`より先に見る。通常は同じ場所である)。起動の情報、モニタとウィンドウの位置・大きさ・拡大率、GPUの名前とドライバ、描画の警告とエラー、終了の理由、終了の時間(窓を隠すのにかかった時間と、終了を決めてから後始末を始めるまでの時間。後始末では、描画先とGPUを破棄せずにプロセスの終わりに任せたことを書く。ADR-0029)、サーフェスのテクスチャの取得に100msより長くかかったとき(窓ごとに最初の5回)を記録する。依存のcrateの`log`の警告とエラーも、このファイルに転送する。ファイルが1MBを超えると、最初から書き直す。不具合を報告するときは、このファイルを添える。PowerShell で末尾を表示するには、次のようにする。
+- ログ: 診断の情報は`%TEMP%\flying-microwave.log`に書く(`crates/app/src/log.rs`。正確には`std::env::temp_dir()`の場所で、Windowsでは環境変数`TMP`を`TEMP`より先に見る。通常は同じ場所である)。起動の情報、モニタとウィンドウの位置・大きさ・拡大率、GPUの名前とドライバ、描画の警告とエラー、終了の理由、終了の時間(窓を隠すのにかかった時間と、終了を決めてから後始末を始めるまでの時間。後始末では、描画先とGPUを破棄せずにプロセスの終わりに任せたことを書く。ADR-0029)、サーフェスのテクスチャの取得に100msより長くかかったとき(窓ごとに最初の5回)を記録する。`/s`の1つの空間では、空間を作るたびに`one space: <囲む四角> over N monitors (primary i), X microwaves and Y food items`の行(囲む四角、モニタの数、主のモニタ、増やしたあとの数)を書く。作れていた空間が、モニタの変化のあとで作れなくなったとき(モニタの面積がない)は、`one space: no monitor area; each window has a world of its own`を書き、窓ごとの空間に戻る。起動のときに空間を作れなかったときは、`one space:`の行を書かずに窓ごとの空間で動く(`crates/app/src/saver.rs`)。単独アプリは、`standalone`で始まる行(作業領域と最初のウィンドウ、全画面とウィンドウの切り替え、設定画面の起動と終了、最初の描画、終了)を書く(`crates/app/src/standalone.rs`)。依存のcrateの`log`の警告とエラーも、このファイルに転送する。ファイルが1MBを超えると、最初から書き直す。不具合を報告するときは、このファイルを添える。PowerShell で末尾を表示するには、次のようにする。
 
   ```powershell
   Get-Content $env:TEMP\flying-microwave.log -Tail 50
   ```
 
-- panic: 設定画面のプロセスは、panicのフックを設定し(`crates/app/src/settings.rs`。Rustの[`std::panic::set_hook`](https://doc.rust-lang.org/std/panic/fn.set_hook.html))、`panic:`で始まる行(メッセージと場所)をログに書く。`/s`と`/p`にはフックがなく、panicのメッセージは標準エラー出力に出るため、見えず、ログにも残らない。GPUの初期化の中のpanicは捕まえて、panicが起きたことだけをログに書く(`/s`では`GPU initialization failed: GPU initialization panicked`、`/p`では`preview: setup failed: GPU initialization panicked`。`render.rs`の`guarded`)。この場合、`/s`と`/p`ではpanicのメッセージと場所は残らない。初期化の外でpanicが起きると、プロセスが終わる。
+- panic: 設定画面のプロセスは、panicのフックを設定し(`crates/app/src/settings.rs`。Rustの[`std::panic::set_hook`](https://doc.rust-lang.org/std/panic/fn.set_hook.html))、`panic:`で始まる行(メッセージと場所)をログに書く。`/s`、`/p`、単独アプリにはフックがなく、panicのメッセージは標準エラー出力に出るため、見えず、ログにも残らない。GPUの初期化の中のpanicは捕まえて、panicが起きたことだけをログに書く(`/s`では`GPU initialization failed: GPU initialization panicked`、`/p`では`preview: setup failed: GPU initialization panicked`、単独アプリでは`standalone: setup failed: GPU initialization panicked`。`render.rs`の`guarded`)。この場合、`/s`、`/p`、単独アプリでは、panicのメッセージと場所は残らない。初期化の外でpanicが起きると、プロセスが終わる。
 - デバッグのビルド: `--release`を付けずにビルドする。実行ファイルは`target\x86_64-pc-windows-msvc\debug\flying-microwave.exe`にできる。
 
   ```powershell
@@ -268,7 +269,7 @@ python3 -I scripts/check_hooks.py
 
   - Visual Studio: 「File > Open > Project」で実行ファイル(`.exe`)を開き、「Debug > Start Debugging」で始める([Visual Studioのドキュメント](https://learn.microsoft.com/en-us/visualstudio/debugger/how-to-debug-an-executable-not-part-of-a-visual-studio-solution))。
   - プレビュー(`/p`)は、スクリーンセーバーの設定画面がウィンドウの番号を渡して起動するので、デバッガから起動できない。スクリーンセーバーの設定画面でスクリーンセーバーを選んでプレビューを表示し、そのプロセス(`FlyingMicrowave.scr`)にあとからデバッガを接続する。Visual Studioでは「Debug > Attach to Process」(Ctrl+Alt+P)を使う([Visual Studioのドキュメント](https://learn.microsoft.com/en-us/visualstudio/debugger/attach-to-running-processes-with-the-visual-studio-debugger))。VS Codeでは、`cppvsdbg`の`"request": "attach"`の構成で、`processId`を既定の`${command:pickProcess}`のままにして、一覧から選ぶ([launch.jsonのリファレンス](https://code.visualstudio.com/docs/cpp/launch-json-reference))。
-  - 注意: `/s`は全画面の最前面に出て、入力やフォーカスの移動で終了するため、デバッガの操作で終了しやすい。ブレークポイントで止めて調べるときは、`/c`や`/p`で動く部分を対象にするか、ログ(上の項目)と組み合わせる。
+  - 注意: `/s`は全画面の最前面に出て、入力やフォーカスの移動で終了するため、デバッガの操作で終了しやすい。ブレークポイントで止めて調べるときは、`/c`や`/p`で動く部分を対象にするか、ログ(上の項目)と組み合わせる。描画と飛行の部分は、入力では終わらない単独アプリ(`--window`)で調べられる。ただし、1つの空間など`/s`だけの部分は通らない。
 
 ### 5.4 トラブルシューティング
 
@@ -276,17 +277,19 @@ python3 -I scripts/check_hooks.py
 - ビルドでリンカが見つからない: Visual Studio Build Toolsの「C++ によるデスクトップ開発」が入っているかを確かめる(5.1の前提のツール)。
 - 依存の7日の検査が通らない: 公開から7日たっていない版を使っている。7日以上前に公開された版を選ぶか、7日たつまで待つ(6.3の「依存の公開からの日数」)。
 - フックの検査が通らない: `jq`が入っているか、LinuxかmacOS(WindowsではWSL)で実行しているかを確かめる(5.1の手順6、6.3)。
-- 描画が始まらない: ログに`first frame presented`の行(`/s`ではウィンドウごとに`window N: first frame presented`、`/p`では`preview: first frame presented`)があれば、少なくとも1枚は描画できている。この行で、起動の速さ(計画のN-01)のうち「最初のアニメーションのフレームまで1秒以内」を測る。同じ`pid=`の行だけを使い(ログには複数のプロセスが追記する)、起点は`started`の行(`+0ms`)とする。プロセスの起動からこの行までの時間(ローダーが依存を解決する時間)は含まない。`/s`で複数のモニタがあるときは、ウィンドウごとの行のうち最も遅いもので判定する。「全モニタが黒で覆われるまで0.5秒以内」のほうは、`window N: inner ...`の行(黒く塗った直後に書く)の時刻で測り、複数のモニタがあるときは、ウィンドウごとの行のうち最も遅いもので判定する。
-- 描画が正しくない、すぐ終了する: ログ(5.3)の、終了の理由とGPUの行を見る。正常に終わったときは、最後に`/s`では`screensaver ended:`、`/p`では`preview ended:`の行がある。ただし、次の場合は、その行を書かずに終わる。最後の行で見分ける。
+- 描画が始まらない: ログに`first frame presented`の行(`/s`ではウィンドウごとに`window N: first frame presented`、`/p`では`preview: first frame presented`、単独アプリでは`standalone: first frame presented`)があれば、少なくとも1枚は描画できている。この行で、起動の速さ(計画のN-01)のうち「最初のアニメーションのフレームまで1秒以内」を測る。同じ`pid=`の行だけを使い(ログには複数のプロセスが追記する)、起点は`started`の行(`+0ms`)とする。プロセスの起動からこの行までの時間(ローダーが依存を解決する時間)は含まない。`/s`で複数のモニタがあるときは、ウィンドウごとの行のうち最も遅いもので判定する。「全モニタが黒で覆われるまで0.5秒以内」のほうは、`window N: inner ...`の行(黒く塗った直後に書く)の時刻で測り、複数のモニタがあるときは、ウィンドウごとの行のうち最も遅いもので判定する。
+- 描画が正しくない、すぐ終了する: ログ(5.3)の、終了の理由とGPUの行を見る。正常に終わったときは、最後に`/s`では`screensaver ended:`、`/p`では`preview ended:`、単独アプリでは`standalone ended:`の行がある。ただし、次の場合は、その行を書かずに終わる。最後の行で見分ける。
   - `another screensaver instance is running; exiting`: `/s`の2つめの起動。終了コード0。
   - `preview: N is not a valid window; exiting`: `/p`の番号が有効なウィンドウでない。終了コード2。
   - `GPU initialization timed out; exiting`: GPUの初期化が15秒で終わらなかった。終了コード6。
   - `GPU initialization timed out; the settings window could not be opened`、または`settings: waiting for the GPU initialization limit to end the process`: 設定画面のGPUの初期化が15秒で終わらなかった。開けなかったことと設定ファイルのパスをメッセージボックスで示し、閉じると終了コード7で終わる(初期化の失敗と同じ終了コード。ログの行で見分ける)。
-  - `EventLoop::new failed:`、`event loop error:`、`preview: EventLoop::new failed:`、`preview: event loop returned an error:`: イベントループの失敗。終了コード1。
+  - `standalone: waiting for the GPU initialization limit to end the process`: 単独アプリのGPUの初期化が、15秒の上限の処理が始まったあとで終わり、上限の処理が終わらせるのを待っている。単独アプリでは、上限の処理が`GPU initialization timed out; exiting`の行を書いてメッセージボックスを示し、閉じると終了コード6で終わる。
+  - `EventLoop::new failed:`、`event loop error:`、`preview: EventLoop::new failed:`、`preview: event loop returned an error:`、`standalone: EventLoop::new failed:`、`standalone: event loop returned an error:`: イベントループの失敗。終了コード1。
   - どれにも当たらずに行が途中で切れていれば、panicなどで異常終了している。
 - `/s`の終了コード: 0が正常、1がイベントループの失敗、5がウィンドウを1つも作れなかった(`no window could be created`)、6がGPUの初期化が15秒で終わらなかったことを表す。
 - プレビューの終了の理由: ログの`preview exit:`の行に出る。終了コードは、0が正常、1がイベントループの失敗、2が親のウィンドウが無効(引数の番号が不正か、すでに閉じられていた)、4が初期化の失敗、6がGPUの初期化が15秒で終わらなかったことを表す。
 - ディスプレイの電源が切れている間の描画の停止(`/s`): ログに`display state: registered in N ms`(GPUの準備のあとの登録)、`display state reported:`(受け取ったディスプレイの状態。オフは`[0, 0, 0, 0]`)、`display off; drawing paused`、`display on; drawing resumed (off N ms, M passes)`(`M`は止まっていた間のイベントループの起床の回数で、1秒に1回ほどが正常)の行が出る。`display state: registration failed`の行があれば、状態を受け取れず、電源が切れている間も描き続けている。`display state: unexpected report`の行は、想定と違う通知を受け取ったことを表す(最初の数回だけ書く)。
+- 単独アプリの終了の理由: ログの`standalone exit:`の行に出る。終了コードは、0が正常(ウィンドウを閉じた)、1がイベントループの失敗、4がウィンドウかGPUの準備の失敗(`standalone: setup failed:`)、6がGPUの初期化が15秒で終わらなかったことを表す。
 - 設定画面の終了コード: 0が正常、7が開けなかった(初期化の失敗か、GPUの初期化が15秒で終わらなかった)ことを表す。
 - プレビューのプロセスが残る: スクリーンセーバーの設定画面を閉じたあとも、タスクマネージャーに`FlyingMicrowave.scr`が残っていれば、ログの最後の行を添えて報告する。通常は、親のウィンドウが閉じられてから500ミリ秒以内に終了する。
 
@@ -488,8 +491,8 @@ Claude Codeのフォルダの信頼は、中身ではなくフォルダに付く
 
 | 用語 | 意味 |
 | --- | --- |
-| スクリーンセーバーのモード(`/s`、`/p`、`/c`) | Windowsがスクリーンセーバー(`.scr`)に引数で伝える動作モード。`/s`は全画面で実行、`/p <HWND>`はスクリーンセーバーの設定画面のプレビュー枠への表示、`/c`は設定画面の表示。引数なし(実行ファイルの拡張子が`.scr`の場合)や認識できない引数も設定画面として扱う。拡張子が`.exe`のときに引数なしで起動すると単独アプリと判定する([ADR-0012](../adr/0012-standalone-app-mode.md))。単独アプリはまだなく、今はその旨のメッセージを表示する。仕様は[Windowsスクリーンセーバーの仕様調査](../research/windows-screensaver.md) |
-| Standalone mode | スクリーンセーバーとしてではなく、通常のアプリ(ウィンドウ表示または全画面)として起動するモードで、計画中のもの。決定内容は[ADR-0012](../adr/0012-standalone-app-mode.md)を参照 |
+| スクリーンセーバーのモード(`/s`、`/p`、`/c`) | Windowsがスクリーンセーバー(`.scr`)に引数で伝える動作モード。`/s`は全画面で実行、`/p <HWND>`はスクリーンセーバーの設定画面のプレビュー枠への表示、`/c`は設定画面の表示。引数なし(実行ファイルの拡張子が`.scr`の場合)や認識できない引数も設定画面として扱う。拡張子が`.exe`のときに引数なしで起動すると単独アプリとして動く([ADR-0032](../adr/0032-standalone-app-without-display-policies.md)。ADR-0012を置き換えた)。仕様は[Windowsスクリーンセーバーの仕様調査](../research/windows-screensaver.md) |
+| Standalone mode | スクリーンセーバーとしてではなく、通常のアプリ(ウィンドウ表示または全画面)として起動するモード(単独アプリ)。v0.4.0で加えた(計画0009)。決定内容は[ADR-0032](../adr/0032-standalone-app-without-display-policies.md)を参照(ADR-0012を置き換えた) |
 | flyer | 飛行物体。電子レンジと食べ物を同じ構造で表す。`core`のシミュレーションが扱う |
 | core / app | 製品を作るCargoワークスペースの2つのcrate(ほかにテスト用の`smoke`がある)。`core`(`flying-microwave-core`)はOSやGPUに依存しないロジック(シミュレーション、設定モデル、終了判定など)、`app`(`flying-microwave`)は実行ファイル(起動モード、描画、設定画面、プラットフォーム固有処理) |
 | スパイク | 本実装の前に、技術的な不確実性を小さなプログラムで確かめる調査。S1〜S6があり、Phase 0でWindows 11実機を使って行った。Phase 0のスパイクは削除した(過去のコミット`v0.2.0-alpha.4`までに残る)。結果は[スパイクの結果](../research/spike-results.md)。計画0005の作業4の3Dの描画のスパイクも、作業6のあとで削除した(コミット`84a2351`までに残る) |
