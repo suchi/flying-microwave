@@ -77,6 +77,7 @@
 | [hardware-check-v0.3.0-alpha.3.md](development/hardware-check-v0.3.0-alpha.3.md) | v0.3.0-alpha.3(試作版)の実機での確認の手順。確認は行わず(計画0005のD-21)、v0.3.0-alpha.4の手順書の元にする |
 | [hardware-check-v0.3.0-alpha.4.md](development/hardware-check-v0.3.0-alpha.4.md) | v0.3.0-alpha.4(試作版)の実機での確認の手順。v0.3.0-alpha.3の確認の項目と、キーの遅れの直し方の確認(計画0005の作業10の3) |
 | [hardware-check-v0.3.0-alpha.5.md](development/hardware-check-v0.3.0-alpha.5.md) | v0.3.0-alpha.5(試作版)の実機での確認の手順。v0.3.0-alpha.4で確かめられなかった項目と、終了の速さの直しの確認(計画0005の作業10の6) |
+| [hardware-check-v0.4.0-alpha.1.md](development/hardware-check-v0.4.0-alpha.1.md) | v0.4.0-alpha.1(試作版)の実機での確認の手順。1つの空間、設定画面のDisplayのタブ、単独アプリ、1つの空間の負荷の確認(計画0009の作業6) |
 
 ## アイデア
 
@@ -149,3 +150,4 @@
 | [0048](incidents/0048-security-file-edits-not-batched.md) | セキュリティ設定のファイルを小分けに編集し、承認の確認を何度も求めた |
 | [0049](incidents/0049-settings-item-missing-from-user-readme.md) | 設定の項目を加えたときに、利用者向けREADMEを直さずにマージした |
 | [0050](incidents/0050-review-request-dropped-required-checks.md) | レビューの依頼文から手順の観点が抜け、オンボーディングを直さずに単独アプリをマージした |
+| [0051](incidents/0051-changelog-date-differs-from-tag.md) | CHANGELOGの見出しの日付が、タグを付けた日と違った(再発) |
