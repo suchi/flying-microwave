@@ -150,3 +150,4 @@
 | [0048](incidents/0048-security-file-edits-not-batched.md) | セキュリティ設定のファイルを小分けに編集し、承認の確認を何度も求めた |
 | [0049](incidents/0049-settings-item-missing-from-user-readme.md) | 設定の項目を加えたときに、利用者向けREADMEを直さずにマージした |
 | [0050](incidents/0050-review-request-dropped-required-checks.md) | レビューの依頼文から手順の観点が抜け、オンボーディングを直さずに単独アプリをマージした |
+| [0051](incidents/0051-changelog-date-differs-from-tag.md) | CHANGELOGの見出しの日付が、タグを付けた日と違った(再発) |

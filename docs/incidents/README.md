@@ -80,3 +80,4 @@
 | [0048](0048-security-file-edits-not-batched.md) | セキュリティ設定のファイルを小分けに編集し、承認の確認を何度も求めた | 2026-11-29 |
 | [0049](0049-settings-item-missing-from-user-readme.md) | 設定の項目を加えたときに、利用者向けREADMEを直さずにマージした | 2026-11-30 |
 | [0050](0050-review-request-dropped-required-checks.md) | レビューの依頼文から手順の観点が抜け、オンボーディングを直さずに単独アプリをマージした | 2026-12-01 |
+| [0051](0051-changelog-date-differs-from-tag.md) | CHANGELOGの見出しの日付が、タグを付けた日と違った(再発) | 2026-12-02 |
