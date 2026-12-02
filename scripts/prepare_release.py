@@ -119,6 +119,9 @@ def main(argv=None):
         print(f"CHANGELOG.mdに「## v{version} (日付)」の節がないか、中身が空", file=sys.stderr)
         return 1
     dated = heading_date(changelog, version)
+    if args.tag_date is not None:
+        # The release log then shows that the dates were compared.
+        print(f"CHANGELOG.mdの見出しの日付({dated})と、タグを付けた日({args.tag_date}、JST)を比べた")
     if args.tag_date is not None and dated != args.tag_date:
         print(
             f"::warning::CHANGELOG.mdの見出しの日付({dated})が、タグを付けた日({args.tag_date}、JST)と違う。"

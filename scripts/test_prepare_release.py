@@ -145,6 +145,8 @@ class MainTest(unittest.TestCase):
         code, _ = self.run_main("v0.1.0-alpha.2", extra=["--tag-date", "2026-11-01"])
         self.assertEqual(code, 0)
         self.assertNotIn("::warning::", self.stdout.getvalue())
+        # The release log shows that the dates were compared (incident 0051).
+        self.assertIn("2026-11-01", self.stdout.getvalue())
 
     def test_a_heading_dated_otherwise_warns_but_does_not_fail(self):
         # Failing would mean making the tag again, so it only warns.
@@ -161,6 +163,7 @@ class MainTest(unittest.TestCase):
         code, _ = self.run_main("v0.1.0-alpha.2")
         self.assertEqual(code, 0)
         self.assertNotIn("::warning::", self.stdout.getvalue())
+        self.assertNotIn("2026-11-01", self.stdout.getvalue())
 
     def test_a_malformed_tag_date_is_a_usage_error(self):
         self.assertEqual(self.run_main("v0.1.0-alpha.2", extra=["--tag-date", "2026/11/01"])[0], 2)
