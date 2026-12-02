@@ -78,7 +78,9 @@ jobs:
           # The CHANGELOG heading is dated on the day the tag was made (JST); a
           # different date only warns, as failing would mean tagging again
           # (docs/incidents/0051). A lightweight tag has no tagger date.
-          tag_date=$(TZ=Asia/Tokyo git -C tag for-each-ref "refs/tags/$TAG" --format='%(taggerdate:format-local:%Y-%m-%d)')
+          # Why JST-9: the POSIX form needs no time zone data on the runner,
+          # where an unknown name would silently fall back to UTC.
+          tag_date=$(TZ=JST-9 git -C tag for-each-ref "refs/tags/$TAG" --format='%(taggerdate:format-local:%Y-%m-%d)')
           date_args=()
           if [[ -n "$tag_date" ]]; then
             date_args=(--tag-date "$tag_date")

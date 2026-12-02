@@ -156,6 +156,12 @@ class MainTest(unittest.TestCase):
         self.assertIn("2026-11-01", warning[0])
         self.assertIn("2026-11-02", warning[0])
 
+    def test_without_a_tag_date_nothing_is_compared(self):
+        # The workflow leaves --tag-date out when it cannot read the tag date.
+        code, _ = self.run_main("v0.1.0-alpha.2")
+        self.assertEqual(code, 0)
+        self.assertNotIn("::warning::", self.stdout.getvalue())
+
     def test_a_malformed_tag_date_is_a_usage_error(self):
         self.assertEqual(self.run_main("v0.1.0-alpha.2", extra=["--tag-date", "2026/11/01"])[0], 2)
 
