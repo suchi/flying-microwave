@@ -10,8 +10,13 @@ build; ADR-0022). A full release also needs a finalized user
 README (packaging/windows/README.md without the draft marker; plan 0001,
 task 13). Pre-releases may ship the draft.
 
+With --tag-date (the date the tag was made, YYYY-MM-DD in JST), a section
+heading with another date gives a ::warning:: line for GitHub Actions; the
+check still passes, as failing would mean making the tag again
+(docs/incidents/0051-changelog-date-differs-from-tag.md).
+
 Usage:
-    python3 -I scripts/prepare_release.py TAG [--root DIR] [--notes FILE]
+    python3 -I scripts/prepare_release.py TAG [--root DIR] [--notes FILE] [--tag-date YYYY-MM-DD]
 
 Exit status: 0 when the notes were written, 1 when a check failed, 2 for a
 usage error. Messages are in Japanese because the maintainer reads them.
@@ -40,6 +45,19 @@ def is_prerelease(version):
 
 def workspace_version(cargo_text):
     return tomllib.loads(cargo_text)["workspace"]["package"]["version"]
+
+
+DATE_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def heading_date(changelog_text, version):
+    """Date in the CHANGELOG heading of the version, or None without one."""
+    heading = re.compile(rf"## v{re.escape(version)} \((\d{{4}}-\d{{2}}-\d{{2}})\)\s*")
+    for line in changelog_text.splitlines():
+        m = heading.fullmatch(line)
+        if m:
+            return m.group(1)
+    return None
 
 
 def release_notes(changelog_text, version):
@@ -72,7 +90,11 @@ def main(argv=None):
     parser.add_argument("tag")
     parser.add_argument("--root", default=".", help="リポジトリのルート")
     parser.add_argument("--notes", default="release-notes.md", help="リリースノートの出力先")
+    parser.add_argument("--tag-date", help="タグを付けた日(JSTのYYYY-MM-DD)。見出しの日付と比べる")
     args = parser.parse_args(argv)
+    if args.tag_date is not None and not DATE_PATTERN.fullmatch(args.tag_date):
+        print(f"--tag-dateの形が正しくない: {args.tag_date!r}(YYYY-MM-DD)", file=sys.stderr)
+        return 2
 
     version = version_of_tag(args.tag)
     if version is None:
@@ -91,10 +113,17 @@ def main(argv=None):
         if DRAFT_MARKER in readme.read_text(encoding="utf-8"):
             print(f"{USER_README}がまだ下書き({DRAFT_MARKER}が残っている)", file=sys.stderr)
             return 1
-    notes = release_notes((root / "CHANGELOG.md").read_text(encoding="utf-8"), version)
+    changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    notes = release_notes(changelog, version)
     if notes is None:
         print(f"CHANGELOG.mdに「## v{version} (日付)」の節がないか、中身が空", file=sys.stderr)
         return 1
+    dated = heading_date(changelog, version)
+    if args.tag_date is not None and dated != args.tag_date:
+        print(
+            f"::warning::CHANGELOG.mdの見出しの日付({dated})が、タグを付けた日({args.tag_date}、JST)と違う。"
+            "リリースのあとで見出しを直す(docs/development/release.mdのプレリリースの手順4)"
+        )
     pathlib.Path(args.notes).write_text(notes, encoding="utf-8")
     kind = "プレリリース" if is_prerelease(version) else "リリース"
     print(f"{args.tag}({kind})のリリースノートを{args.notes}に書いた")

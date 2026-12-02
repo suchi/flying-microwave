@@ -75,7 +75,17 @@ jobs:
             exit 1
           fi
           python3 -I -m unittest discover -s scripts
-          python3 -I scripts/prepare_release.py "$TAG" --root tag --notes "$RUNNER_TEMP/release-notes.md"
+          # The CHANGELOG heading is dated on the day the tag was made (JST); a
+          # different date only warns, as failing would mean tagging again
+          # (docs/incidents/0051). A lightweight tag has no tagger date.
+          tag_date=$(TZ=Asia/Tokyo git -C tag for-each-ref "refs/tags/$TAG" --format='%(taggerdate:format-local:%Y-%m-%d)')
+          date_args=()
+          if [[ -n "$tag_date" ]]; then
+            date_args=(--tag-date "$tag_date")
+          else
+            echo "::notice::$TAG を付けた日を読めなかったため、CHANGELOGの見出しの日付と比べない"
+          fi
+          python3 -I scripts/prepare_release.py "$TAG" --root tag --notes "$RUNNER_TEMP/release-notes.md" "${date_args[@]}"
           if ! git -C tag merge-base --is-ancestor HEAD origin/main; then
             echo "$TAG はmainの上にない" >&2
             exit 1
