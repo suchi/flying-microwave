@@ -151,3 +151,4 @@
 | [0049](incidents/0049-settings-item-missing-from-user-readme.md) | 設定の項目を加えたときに、利用者向けREADMEを直さずにマージした |
 | [0050](incidents/0050-review-request-dropped-required-checks.md) | レビューの依頼文から手順の観点が抜け、オンボーディングを直さずに単独アプリをマージした |
 | [0051](incidents/0051-changelog-date-differs-from-tag.md) | CHANGELOGの見出しの日付が、タグを付けた日と違った(再発) |
+| [0052](incidents/0052-mixed-language-note-passed-hook.md) | 英語の文のあとに日本語を続けた合間の文を、日本語を求めるフックが止めなかった |
