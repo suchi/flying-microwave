@@ -170,6 +170,12 @@ SAMPLES = {
         # is reported once, without stopping the call.
         ({"hook_event_name": "PreToolUse", "session_id": "check-note-think", "tool_name": "Bash", "tool_input": {}, "transcript_path": "scripts/hook_samples/transcript-thinking.jsonl", "tool_use_id": "toolu_new"}, "context"),
         ({"hook_event_name": "PreToolUse", "session_id": "check-note-think", "tool_name": "Bash", "tool_input": {}, "transcript_path": "scripts/hook_samples/transcript-thinking.jsonl", "tool_use_id": "toolu_new2"}, None),
+        # docs/incidents/0052: an English sentence in a message that also has
+        # Japanese is reported once. Code blocks, backquotes, URLs and short
+        # English names in Japanese sentences are not, so the second call of
+        # the session passes.
+        ({"hook_event_name": "PreToolUse", "session_id": "check-note-mixed", "tool_name": "Bash", "tool_input": {}, "transcript_path": "scripts/hook_samples/transcript-mixed.jsonl", "tool_use_id": "toolu_new"}, "deny"),
+        ({"hook_event_name": "PreToolUse", "session_id": "check-note-mixed", "tool_name": "Bash", "tool_input": {}, "transcript_path": "scripts/hook_samples/transcript-mixed.jsonl", "tool_use_id": "toolu_new2"}, None),
     ],
     ".claude/hooks/require-japanese-reply.sh": [
         ({"hook_event_name": "Stop", "stop_hook_active": False, "last_assistant_message": "Done."}, "block"),
