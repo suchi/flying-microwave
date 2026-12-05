@@ -114,6 +114,13 @@ class ProblemsTest(unittest.TestCase):
         paths = [ch.hook_path(c) for c in ch.registered_commands(settings)]
         self.assertEqual(ch.sample_problems(paths, ch.SAMPLES), [])
 
+    def test_the_guard_hooks_still_stop_when_broken(self):
+        # docs/incidents/0053: only the language hooks stop nothing when their
+        # syntax is broken. A broken guard must not silently let calls through.
+        for guard in [".claude/hooks/block-dangerous-git.sh", ".claude/hooks/protect-config.sh"]:
+            with self.subTest(guard=guard):
+                self.assertNotIn(guard, ch.FAIL_OPEN_HOOKS)
+
 
 HOOK = """#!/bin/sh
 cat > /dev/null
@@ -168,6 +175,66 @@ class RunTest(unittest.TestCase):
             command = '"$CLAUDE_PROJECT_DIR/.claude/hooks/a.sh"'
             problems = ch.run_problems([command], {".claude/hooks/a.sh": [({}, None)]}, pathlib.Path(d))
             self.assertEqual(len(problems), 1)
+
+
+# docs/incidents/0053: a syntax error in a hook made sh exit with 2, which
+# stopped every tool call. A language hook must stop nothing when broken.
+CHECKED_HOOK = """#!/bin/sh
+cat > /dev/null
+sh -n "$0" 2>/dev/null || exit 0
+echo '{"decision":"block","reason":"x"}'
+exit 0
+"""
+
+# The last line is inside a here-document, so the inserted line is no error.
+HEREDOC_HOOK = """#!/bin/sh
+cat > /dev/null
+cat <<EOF
+{"decision":"block","reason":"x"}
+EOF
+"""
+
+
+class BreakHookTest(unittest.TestCase):
+    def test_the_error_comes_before_the_last_line(self):
+        # Every other line, the check of the syntax included, comes first.
+        self.assertEqual(ch.break_hook("a\nb\nexit 0\n"), "a\nb\n" + ch.BROKEN_LINE + "exit 0\n")
+
+
+@unittest.skipIf(ch.running_on_windows(), "the hook launch is checked on Linux and macOS only")
+class BrokenTest(unittest.TestCase):
+    def broken(self, text, fail_open=(".claude/hooks/a.sh",)):
+        with tempfile.TemporaryDirectory() as d:
+            hook = pathlib.Path(d, ".claude", "hooks", "a.sh")
+            hook.parent.mkdir(parents=True)
+            hook.write_text(text, encoding="utf-8")
+            os.chmod(hook, 0o755)
+            command = '"$CLAUDE_PROJECT_DIR/.claude/hooks/a.sh"'
+            samples = {".claude/hooks/a.sh": [({}, "block"), ({}, None)]}
+            return ch.broken_problems([command], samples, pathlib.Path(d), list(fail_open))
+
+    def test_a_hook_without_the_syntax_check_fails(self):
+        problems = self.broken(HOOK)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("終了コード2", problems[0])
+
+    def test_a_hook_with_the_syntax_check_passes(self):
+        self.assertEqual(self.broken(CHECKED_HOOK), [])
+
+    def test_a_copy_that_is_not_broken_fails(self):
+        # Otherwise the check would pass whatever the hook does.
+        problems = self.broken(HEREDOC_HOOK)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("壊れていない", problems[0])
+
+    def test_a_hook_not_listed_is_not_run(self):
+        self.assertEqual(self.broken(HOOK, fail_open=()), [])
+
+    def test_a_listed_hook_must_be_registered(self):
+        # A renamed hook must not drop out of the check silently.
+        with tempfile.TemporaryDirectory() as d:
+            problems = ch.broken_problems([], {}, pathlib.Path(d), [".claude/hooks/a.sh"])
+        self.assertEqual(len(problems), 1)
 
 
 # docs/incidents/0019: a native jq.exe started from Git Bash ends its output

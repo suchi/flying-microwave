@@ -26,6 +26,12 @@
 
 input=$(cat)
 
+# A syntax error in this file makes sh exit with 2, which Claude Code takes
+# as blocking (docs/incidents/0053: every tool call was stopped). This is a
+# language check, so a broken file blocks nothing; scripts/check_hooks.py
+# finds it in CI.
+sh -n "$0" 2>/dev/null || exit 0
+
 command -v jq >/dev/null 2>&1 || exit 0
 
 MAX_BLOCKS=2 # must be 1 to 9 (the count is read as one digit)

@@ -11,7 +11,12 @@ and nothing was ever blocked (docs/incidents/0009). This check:
    `sh -c` with CLAUDE_PROJECT_DIR set, with sample inputs: at least one the
    hook must stop and one it must let through (exit 0, no decision), and
    checks the decision it prints. The passed sample also catches a hook that
-   stops everything, for example when jq is missing.
+   stops everything, for example when jq is missing, and
+3. runs a copy of each language hook (FAIL_OPEN_HOOKS) with a syntax error
+   before its last line on a sample the hook stops: the copy must exit with
+   0 and print no decision. A syntax error made sh exit with 2, which stopped
+   every tool call (docs/incidents/0053); these hooks are not a security
+   guard, so a broken one must stop nothing.
 
 A registered hook without both kinds of sample fails the check, so that a new
 hook cannot be added without being exercised.
@@ -207,6 +212,18 @@ SAMPLES = {
     ],
 }
 
+# Hooks that check the language, not guards: they must stop nothing when their
+# own syntax is broken (docs/incidents/0053). The guard hooks are left out, so
+# that a broken guard stops calls instead of silently letting them through.
+FAIL_OPEN_HOOKS = [
+    ".claude/hooks/require-japanese-description.sh",
+    ".claude/hooks/require-japanese-note.sh",
+    ".claude/hooks/require-japanese-reply.sh",
+]
+
+# The syntax error of docs/incidents/0053: a quote that is not closed.
+BROKEN_LINE = "echo 'not closed\n"
+
 
 def load_settings(root):
     return json.loads((pathlib.Path(root) / ".claude" / "settings.json").read_text(encoding="utf-8"))
@@ -371,6 +388,43 @@ def run_problems(commands, samples, root):
     return problems
 
 
+def break_hook(text):
+    """The hook with BROKEN_LINE before its last line, so that every other line,
+    the check of its own syntax included, comes before the error."""
+    lines = text.splitlines(keepends=True)
+    return "".join(lines[:-1]) + BROKEN_LINE + "".join(lines[-1:])
+
+
+def broken_problems(commands, samples, root, fail_open=FAIL_OPEN_HOOKS):
+    """A broken copy of each hook in fail_open must let through the first
+    sample that the hook stops (docs/incidents/0053)."""
+    paths = [hook_path(c) for c in commands]
+    problems = [f"{p}: 構文が壊れても何も止めないはずのフックが、登録されていない(FAIL_OPEN_HOOKSを直す)" for p in fail_open if p not in paths]
+    with tempfile.TemporaryDirectory() as temp:
+        broken_root = pathlib.Path(temp)
+        broken_commands, broken_samples = [], {}
+        for command, path in zip(commands, paths):
+            if path not in fail_open:
+                continue
+            copy = broken_root / path
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            copy.write_text(break_hook(pathlib.Path(root, path).read_text(encoding="utf-8")), encoding="utf-8")
+            os.chmod(copy, 0o755)
+            # Why: a copy without the error would pass whatever the hook does.
+            if subprocess.run(["sh", "-n", str(copy)], capture_output=True).returncode == 0:
+                problems.append(f"{path}: 構文を壊した写しが、壊れていない(break_hookを直す)")
+                continue
+            sample = dict(next(s for s, e in samples[path] if e is not None))
+            # The copy has no transcripts; they are read from root.
+            transcript = sample.get("transcript_path")
+            if transcript and not os.path.isabs(transcript):
+                sample["transcript_path"] = str(pathlib.Path(root, transcript))
+            broken_commands.append(command)
+            broken_samples[path] = [(sample, None)]
+        problems += [f"構文を壊した写しで、{p}" for p in run_problems(broken_commands, broken_samples, broken_root)]
+    return problems
+
+
 def branch_repo(temp, branch):
     """An empty git repository under temp whose current branch is branch,
     made on first use."""
@@ -471,13 +525,17 @@ def main(argv=None):
     problems += sample_problems(paths, SAMPLES)
     if not problems:
         problems += run_problems(commands, SAMPLES, root)
+        problems += broken_problems(commands, SAMPLES, root)
 
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:
         print(f"動かないフックがある({len(problems)}件)", file=sys.stderr)
         return 1
-    print(f"{len(commands)}個のフックは、どれも登録したとおりに起動し、止めるべき入力を止め、通すべき入力を通した")
+    print(
+        f"{len(commands)}個のフックは、どれも登録したとおりに起動し、止めるべき入力を止め、通すべき入力を通した。"
+        f"言語のフック{len(FAIL_OPEN_HOOKS)}個は、構文を壊した写しでも何も止めなかった"
+    )
     return 0
 
 
