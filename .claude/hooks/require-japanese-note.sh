@@ -15,13 +15,14 @@
 # assistant message with a tool call that is already in the recent part of
 # the transcript. The text of a message makes the hook deny the call, once
 # per message, when it has Latin letters but no Japanese characters, or
-# when one of its lines or sentences has four or more English words and no
-# Japanese characters, code blocks, backquoted parts and URLs left out
-# (docs/incidents/0052: an English sentence followed by Japanese passed).
+# when one of its sentences has four or more English words and no Japanese
+# characters (docs/incidents/0052: an English sentence followed by Japanese
+# passed). How sentences and words are found is written at the check below.
 # The ids of the messages already reported are kept in a state file per
 # session. A note written late is reported at the next call; one already
-# written is reported at once. Replies without a tool call are left to the
-# Stop hook.
+# written is reported at once. When the check changes, a session that goes
+# on reports, once each, the messages of the last 200 lines that the old
+# check let through. Replies without a tool call are left to the Stop hook.
 #
 # A note shown to the maintainer was once missing from the transcript, and
 # only the thinking of the same message held it (docs/incidents/0037). So a
@@ -91,11 +92,26 @@ found=$(tail -n 200 "$transcript" 2>/dev/null | jq -Rnr '
   | (.think | join("\n")) as $k
   | def japanese: test("[\\p{Hiragana}\\p{Katakana}\\p{Han}]");
     def english: test("[A-Za-z]") and (japanese | not);
-    # docs/incidents/0052: the lines and sentences with four or more English
-    # words and no Japanese, code blocks, backquoted parts and URLs left out.
+    # docs/incidents/0052: the sentences with four or more English words and
+    # no Japanese. Code blocks, backquoted parts and table rows (lines that
+    # start with a bar) are left out. A line is split after a full stop, an
+    # exclamation or a question mark and the spaces after it, after the
+    # ideographic full stop and the fullwidth exclamation and question marks
+    # (U+3002, U+FF01, U+FF1F), and between a full stop, an exclamation or a
+    # question mark and a Japanese character. A word is a part between spaces
+    # made only of Latin letters, after an opening parenthesis or a double
+    # quote and before a closing one or a punctuation mark, if any: paths,
+    # identifiers, options and URLs are not words.
+    def words: [splits("\\s+") | select(test("^[(\"]*[A-Za-z]+[.,:;!?)\"]*$"))] | length;
     def english_sentences:
-      gsub("```[\\s\\S]*?```"; " ") | gsub("`[^`\\n]*`"; " ") | gsub("https?://[^\\s)>]+"; " ")
-      | [splits("\\n|(?<=[.!?])\\s+") | select((japanese | not) and ([scan("[A-Za-z]+")] | length) >= 4)];
+      gsub("```[\\s\\S]*?```"; "\n") | gsub("`[^`\\n]*`"; " ")
+      | [splits("\n")
+         | select(test("^\\s*[|]") | not)
+         | gsub("(?<p>[.!?])\\s+"; "\(.p)\n")
+         | gsub("(?<p>[\\x{3002}\\x{FF01}\\x{FF1F}])"; "\(.p)\n")
+         | gsub("(?<p>[.!?])(?<j>[\\p{Hiragana}\\p{Katakana}\\p{Han}])"; "\(.p)\n\(.j)")
+         | splits("\n")
+         | select((japanese | not) and words >= 4)];
     if ($t | length) > 0 then
       (if ($t | english) then $t else ($t | english_sentences | first // empty) end) as $e
       | [$id, "text", ($e | gsub("\\s+"; " ") | ltrimstr(" ") | .[0:80])]

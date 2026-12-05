@@ -1,5 +1,6 @@
 {"type": "user", "message": {"role": "user", "content": "作業を始めてください。"}}
 {"type": "assistant", "message": {"id": "msg_mixed", "content": [{"type": "text", "text": "The hook flagged nothing, but I wrote that last note in English. 次に、手順を直します。"}, {"type": "tool_use", "id": "toolu_mixed", "name": "Bash", "input": {}}]}}
-{"type": "assistant", "message": {"id": "msg_quote", "content": [{"type": "text", "text": "`release.md`の`TZ=Asia/Tokyo`を確かめ、https://github.com/suchi/flying-microwave/pull/122 を見ます。英語の原文は`No response requested.`です。"}, {"type": "tool_use", "id": "toolu_quote", "name": "Bash", "input": {}}]}}
-{"type": "assistant", "message": {"id": "msg_block", "content": [{"type": "text", "text": "次のコマンドを実行します。\n\n```bash\ngit log --oneline origin/main..HEAD and some more words\n```\n"}, {"type": "tool_use", "id": "toolu_block", "name": "Bash", "input": {}}]}}
-{"type": "assistant", "message": {"id": "msg_names", "content": [{"type": "text", "text": "Windows、Linux、CodeQLのジョブが通りました。"}, {"type": "tool_use", "id": "toolu_names", "name": "Bash", "input": {}}]}}
+{"type": "assistant", "message": {"id": "msg_after_maru", "content": [{"type": "text", "text": "次に直します。The row reads correctly."}, {"type": "tool_use", "id": "toolu_after_maru", "name": "Bash", "input": {}}]}}
+{"type": "assistant", "message": {"id": "msg_before_ja", "content": [{"type": "text", "text": "The hook flagged nothing here.次に、手順を直します。"}, {"type": "tool_use", "id": "toolu_before_ja", "name": "Bash", "input": {}}]}}
+{"type": "assistant", "message": {"id": "msg_after_excl", "content": [{"type": "text", "text": "通りました！Then the next step is the release."}, {"type": "tool_use", "id": "toolu_after_excl", "name": "Bash", "input": {}}]}}
+{"type": "assistant", "message": {"id": "msg_after_q", "content": [{"type": "text", "text": "どうでしょうか？Next we check the logs again."}, {"type": "tool_use", "id": "toolu_after_q", "name": "Bash", "input": {}}]}}

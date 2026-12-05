@@ -171,11 +171,24 @@ SAMPLES = {
         ({"hook_event_name": "PreToolUse", "session_id": "check-note-think", "tool_name": "Bash", "tool_input": {}, "transcript_path": "scripts/hook_samples/transcript-thinking.jsonl", "tool_use_id": "toolu_new"}, "context"),
         ({"hook_event_name": "PreToolUse", "session_id": "check-note-think", "tool_name": "Bash", "tool_input": {}, "transcript_path": "scripts/hook_samples/transcript-thinking.jsonl", "tool_use_id": "toolu_new2"}, None),
         # docs/incidents/0052: an English sentence in a message that also has
-        # Japanese is reported once. Code blocks, backquotes, URLs and short
-        # English names in Japanese sentences are not, so the second call of
-        # the session passes.
+        # Japanese is reported once per message. transcript-mixed.jsonl has five
+        # such messages: the English sentence before Japanese after a space,
+        # right after the ideographic full stop, right before Japanese, and
+        # right after the fullwidth exclamation and question marks. The sixth
+        # call of the session passes.
         ({"hook_event_name": "PreToolUse", "session_id": "check-note-mixed", "tool_name": "Bash", "tool_input": {}, "transcript_path": "scripts/hook_samples/transcript-mixed.jsonl", "tool_use_id": "toolu_new"}, "deny"),
-        ({"hook_event_name": "PreToolUse", "session_id": "check-note-mixed", "tool_name": "Bash", "tool_input": {}, "transcript_path": "scripts/hook_samples/transcript-mixed.jsonl", "tool_use_id": "toolu_new2"}, None),
+        ({"hook_event_name": "PreToolUse", "session_id": "check-note-mixed", "tool_name": "Bash", "tool_input": {}, "transcript_path": "scripts/hook_samples/transcript-mixed.jsonl", "tool_use_id": "toolu_new2"}, "deny"),
+        ({"hook_event_name": "PreToolUse", "session_id": "check-note-mixed", "tool_name": "Bash", "tool_input": {}, "transcript_path": "scripts/hook_samples/transcript-mixed.jsonl", "tool_use_id": "toolu_new3"}, "deny"),
+        ({"hook_event_name": "PreToolUse", "session_id": "check-note-mixed", "tool_name": "Bash", "tool_input": {}, "transcript_path": "scripts/hook_samples/transcript-mixed.jsonl", "tool_use_id": "toolu_new4"}, "deny"),
+        ({"hook_event_name": "PreToolUse", "session_id": "check-note-mixed", "tool_name": "Bash", "tool_input": {}, "transcript_path": "scripts/hook_samples/transcript-mixed.jsonl", "tool_use_id": "toolu_new5"}, "deny"),
+        ({"hook_event_name": "PreToolUse", "session_id": "check-note-mixed", "tool_name": "Bash", "tool_input": {}, "transcript_path": "scripts/hook_samples/transcript-mixed.jsonl", "tool_use_id": "toolu_new6"}, None),
+        # Messages each of which would be reported without one of the rules:
+        # an English quote in backquotes on a line of its own, English in a
+        # code block, a line of paths, identifiers and a command, a line with
+        # only a URL, table rows, and a sentence of three English words (four
+        # are needed). A separate transcript and session, so that the first
+        # call shows that none of them is reported.
+        ({"hook_event_name": "PreToolUse", "session_id": "check-note-mixed-pass", "tool_name": "Bash", "tool_input": {}, "transcript_path": "scripts/hook_samples/transcript-mixed-pass.jsonl", "tool_use_id": "toolu_new"}, None),
     ],
     ".claude/hooks/require-japanese-reply.sh": [
         ({"hook_event_name": "Stop", "stop_hook_active": False, "last_assistant_message": "Done."}, "block"),
