@@ -82,3 +82,4 @@
 | [0050](0050-review-request-dropped-required-checks.md) | レビューの依頼文から手順の観点が抜け、オンボーディングを直さずに単独アプリをマージした | 2026-12-01 |
 | [0051](0051-changelog-date-differs-from-tag.md) | CHANGELOGの見出しの日付が、タグを付けた日と違った(再発) | 2026-12-02 |
 | [0052](0052-mixed-language-note-passed-hook.md) | 英語の文のあとに日本語を続けた合間の文を、日本語を求めるフックが止めなかった | 2026-12-02 |
+| [0053](0053-hook-syntax-broken-by-tool-escape.md) | フックを書き換えたときに単一引用符が入って構文が壊れ、すべてのツールの呼び出しが止まった | 2026-12-05 |
