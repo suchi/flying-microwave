@@ -185,9 +185,10 @@ SAMPLES = {
         # Messages each of which would be reported without one of the rules:
         # an English quote in backquotes on a line of its own, English in a
         # code block, a line of paths, identifiers and a command, a line with
-        # only a URL, table rows, and a sentence of three English words (four
-        # are needed). A separate transcript and session, so that the first
-        # call shows that none of them is reported.
+        # only a URL, table rows, a sentence of three English words (four are
+        # needed), and a Japanese sentence with five English words in it (only
+        # parts without Japanese are reported). A separate transcript and
+        # session, so that the first call shows that none of them is reported.
         ({"hook_event_name": "PreToolUse", "session_id": "check-note-mixed-pass", "tool_name": "Bash", "tool_input": {}, "transcript_path": "scripts/hook_samples/transcript-mixed-pass.jsonl", "tool_use_id": "toolu_new"}, None),
     ],
     ".claude/hooks/require-japanese-reply.sh": [

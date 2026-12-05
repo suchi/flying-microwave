@@ -5,3 +5,4 @@
 {"type": "assistant", "message": {"id": "msg_url", "content": [{"type": "text", "text": "PRは次のとおりです。\nhttps://github.com/suchi/flying-microwave/pull/122"}, {"type": "tool_use", "id": "toolu_url", "name": "Bash", "input": {}}]}}
 {"type": "assistant", "message": {"id": "msg_table", "content": [{"type": "text", "text": "結果は次の表のとおりです。\n\n| Step | Command | Result | Notes |\n| --- | --- | --- | --- |\n| Run the unit tests now | ok | passed | none |"}, {"type": "tool_use", "id": "toolu_table", "name": "Bash", "input": {}}]}}
 {"type": "assistant", "message": {"id": "msg_short", "content": [{"type": "text", "text": "次に直します。CI is green."}, {"type": "tool_use", "id": "toolu_short", "name": "Bash", "input": {}}]}}
+{"type": "assistant", "message": {"id": "msg_ja_words", "content": [{"type": "text", "text": "次に Claude Code on the Web の設定を見ます。"}, {"type": "tool_use", "id": "toolu_ja_words", "name": "Bash", "input": {}}]}}
