@@ -30,6 +30,8 @@ SETTINGS = {
     }
 }
 
+GUARD_HOOKS = [".claude/hooks/block-dangerous-git.sh", ".claude/hooks/protect-config.sh"]
+
 LS_FILES = """100755 1111111111111111111111111111111111111111 0\t.claude/hooks/a.sh
 100644 2222222222222222222222222222222222222222 0\t.claude/hooks/b.sh
 """
@@ -114,10 +116,10 @@ class ProblemsTest(unittest.TestCase):
         paths = [ch.hook_path(c) for c in ch.registered_commands(settings)]
         self.assertEqual(ch.sample_problems(paths, ch.SAMPLES), [])
 
-    def test_the_guard_hooks_still_stop_when_broken(self):
+    def test_the_guard_hooks_are_not_fail_open(self):
         # docs/incidents/0053: only the language hooks stop nothing when their
-        # syntax is broken. A broken guard must not silently let calls through.
-        for guard in [".claude/hooks/block-dangerous-git.sh", ".claude/hooks/protect-config.sh"]:
+        # syntax is broken. GuardBrokenTest runs the guards themselves.
+        for guard in GUARD_HOOKS:
             with self.subTest(guard=guard):
                 self.assertNotIn(guard, ch.FAIL_OPEN_HOOKS)
 
@@ -194,6 +196,15 @@ cat <<EOF
 EOF
 """
 
+# Lets other inputs through before the line that a broken copy has. Run on
+# such an input, a broken copy would pass without the check of its syntax.
+PICKY_HOOK = """#!/bin/sh
+input=$(cat)
+case "$input" in *'"v": "x"'*) ;; *) exit 0 ;; esac
+echo '{"decision":"block","reason":"x"}'
+exit 0
+"""
+
 
 class BreakHookTest(unittest.TestCase):
     def test_the_error_comes_before_the_last_line(self):
@@ -230,11 +241,37 @@ class BrokenTest(unittest.TestCase):
     def test_a_hook_not_listed_is_not_run(self):
         self.assertEqual(self.broken(HOOK, fail_open=()), [])
 
+    def test_the_copy_runs_on_a_sample_the_hook_stops(self):
+        # The passed sample comes first here; it would not reach the error.
+        with tempfile.TemporaryDirectory() as d:
+            hook = pathlib.Path(d, ".claude", "hooks", "a.sh")
+            hook.parent.mkdir(parents=True)
+            hook.write_text(PICKY_HOOK, encoding="utf-8")
+            os.chmod(hook, 0o755)
+            command = '"$CLAUDE_PROJECT_DIR/.claude/hooks/a.sh"'
+            samples = {".claude/hooks/a.sh": [({"v": "y"}, None), ({"v": "x"}, "block")]}
+            problems = ch.broken_problems([command], samples, pathlib.Path(d), [".claude/hooks/a.sh"])
+        self.assertEqual(len(problems), 1)
+        self.assertIn("終了コード2", problems[0])
+
     def test_a_listed_hook_must_be_registered(self):
         # A renamed hook must not drop out of the check silently.
         with tempfile.TemporaryDirectory() as d:
             problems = ch.broken_problems([], {}, pathlib.Path(d), [".claude/hooks/a.sh"])
         self.assertEqual(len(problems), 1)
+
+
+@unittest.skipIf(ch.running_on_windows(), "the hook launch is checked on Linux and macOS only")
+@unittest.skipIf(shutil.which("jq") is None, "needs jq")
+class GuardBrokenTest(unittest.TestCase):
+    def test_a_broken_guard_hook_does_not_pass_silently(self):
+        # docs/incidents/0053: a broken guard must keep stopping (exit 2) or
+        # deciding, not end with 0 and no decision like the language hooks.
+        root = pathlib.Path(__file__).resolve().parent.parent
+        for guard in GUARD_HOOKS:
+            with self.subTest(guard=guard):
+                command = f'"$CLAUDE_PROJECT_DIR/{guard}"'
+                self.assertEqual(len(ch.broken_problems([command], ch.SAMPLES, root, [guard])), 1)
 
 
 # docs/incidents/0019: a native jq.exe started from Git Bash ends its output
