@@ -16,7 +16,7 @@ use crate::flight::Style;
 use crate::sim::SimParams;
 
 /// The `schema_version` this version writes.
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 /// Files larger than this are not read at all (SEC-4).
 pub const MAX_FILE_BYTES: usize = 64 * 1024;
 
@@ -40,6 +40,22 @@ pub struct Config {
     pub input: Input,
     /// The `[clock]` table (from v0.3.0).
     pub clock: Clock,
+    /// The `[background]` table (from v0.5.0).
+    pub background: Background,
+}
+
+/// The `[background]` table: the color behind the flyers (plan 0010, F-01).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Background {
+    /// `background.time_of_day`: change the color with the time of day
+    /// (`core::sky`); off, the night color all day.
+    pub time_of_day: bool,
+}
+
+impl Default for Background {
+    fn default() -> Self {
+        Self { time_of_day: true }
+    }
 }
 
 /// The `[clock]` table: the LED clock on the microwaves (plan 0005, F-06).
@@ -307,6 +323,7 @@ impl Loaded {
         let display = reader.table(&table, "display");
         let input = reader.table(&table, "input");
         let clock = reader.table(&table, "clock");
+        let background = reader.table(&table, "background");
         let defaults = Config::default();
         let config = Config {
             flight: Flight {
@@ -366,6 +383,14 @@ impl Loaded {
                     "clock.format",
                     |v| v.as_str().and_then(ClockFormat::from_name),
                     defaults.clock.format,
+                ),
+            },
+            background: Background {
+                time_of_day: reader.choice(
+                    background,
+                    "background.time_of_day",
+                    Value::as_bool,
+                    defaults.background.time_of_day,
                 ),
             },
         };
@@ -498,6 +523,12 @@ struct FileV1 {
     display: DisplayV1,
     input: InputV1,
     clock: ClockV1,
+    background: BackgroundV1,
+}
+
+#[derive(Serialize)]
+struct BackgroundV1 {
+    time_of_day: bool,
 }
 
 #[derive(Serialize)]
@@ -554,6 +585,9 @@ pub fn to_toml(config: &Config) -> String {
             enabled: config.clock.enabled,
             format: config.clock.format.name(),
         },
+        background: BackgroundV1 {
+            time_of_day: config.background.time_of_day,
+        },
     };
     // Why the fallback: serializing plain numbers and strings does not fail,
     // and an empty file would still read back as the defaults.
@@ -592,6 +626,7 @@ mod tests {
         assert_eq!(c.input.exit_sensitivity, ExitSensitivity::Medium);
         assert!(c.clock.enabled);
         assert_eq!(c.clock.format, ClockFormat::H24);
+        assert!(c.background.time_of_day);
     }
 
     // Row: the file does not exist.
@@ -672,7 +707,8 @@ mod tests {
              [flight]\ncount = 30\nspeed = 2.5\nscale = 0.75\nstyle = \"level\"\nfood_count = 0\n\
              [display]\nmax_fps = 0\nmonitors = \"primary\"\none_space = false\n\
              [input]\nexit_sensitivity = \"high\"\n\
-             [clock]\nenabled = false\nformat = \"12h\"\n",
+             [clock]\nenabled = false\nformat = \"12h\"\n\
+             [background]\ntime_of_day = false\n",
         );
         assert_eq!(
             c,
@@ -696,6 +732,7 @@ mod tests {
                     enabled: false,
                     format: ClockFormat::H12,
                 },
+                background: Background { time_of_day: false },
             }
         );
     }
@@ -881,6 +918,33 @@ mod tests {
     }
 
     #[test]
+    fn background_settings_are_read_and_fall_back() {
+        assert!(
+            !config("[background]\ntime_of_day = false")
+                .background
+                .time_of_day
+        );
+        assert!(
+            config("[background]\ntime_of_day = true")
+                .background
+                .time_of_day
+        );
+        for text in [
+            "[background]\ntime_of_day = \"false\"",
+            "[background]\ntime_of_day = 0",
+            "background = false",
+        ] {
+            let loaded = load(text);
+            assert_eq!(loaded.config.background, Background::default(), "{text}");
+            assert!(!loaded.notes.is_empty(), "{text}");
+        }
+        // A file of v0.4.0 has no [background]: the default, without a note.
+        let loaded = load("schema_version = 3\n[display]\none_space = false");
+        assert_eq!(loaded.config.background, Background::default());
+        assert!(loaded.notes.is_empty(), "{:?}", loaded.notes);
+    }
+
+    #[test]
     fn other_type_mismatches_fall_back() {
         assert_eq!(flight("[flight]\ncount = \"12\"").count, 12);
         assert_eq!(flight("[flight]\ncount = \"3\"").count, 12);
@@ -943,16 +1007,17 @@ mod tests {
 
     #[test]
     fn a_newer_schema_uses_the_readable_items_and_asks_before_writing() {
-        let loaded = load("schema_version = 4\n[flight]\ncount = 9\nwings = 2\n");
+        let loaded = load("schema_version = 5\n[flight]\ncount = 9\nwings = 2\n");
         assert_eq!(loaded.config.flight.count, 9);
-        assert_eq!(loaded.newer_schema, Some(4));
+        assert_eq!(loaded.newer_schema, Some(5));
     }
 
     #[test]
     fn the_current_or_no_schema_version_needs_no_confirmation() {
-        // Why 3: v0.4.0 added display.one_space (ADR-0027, plan 0009 D-2);
-        // files of v0.3.0 are 2 and files of v0.2.0 are 1.
-        assert_eq!(SCHEMA_VERSION, 3);
+        // Why 4: v0.5.0 added background.time_of_day (ADR-0027, plan 0010
+        // E-1); files of v0.4.0 are 3, of v0.3.0 are 2 and of v0.2.0 are 1.
+        assert_eq!(SCHEMA_VERSION, 4);
+        assert_eq!(load("schema_version = 4").newer_schema, None);
         assert_eq!(load("schema_version = 3").newer_schema, None);
         assert_eq!(load("schema_version = 2").newer_schema, None);
         assert_eq!(load("schema_version = 1").newer_schema, None);
@@ -980,7 +1045,7 @@ mod tests {
     fn the_defaults_are_written_as_in_the_specification() {
         assert_eq!(
             to_toml(&Config::default()),
-            "schema_version = 3\n\
+            "schema_version = 4\n\
              \n\
              [flight]\n\
              count = 12\n\
@@ -999,7 +1064,10 @@ mod tests {
              \n\
              [clock]\n\
              enabled = true\n\
-             format = \"24h\"\n"
+             format = \"24h\"\n\
+             \n\
+             [background]\n\
+             time_of_day = true\n"
         );
     }
 
@@ -1025,6 +1093,7 @@ mod tests {
                 enabled: false,
                 format: ClockFormat::H12,
             },
+            background: Background { time_of_day: false },
         };
         let loaded = load(&to_toml(&c));
         assert_eq!(loaded.config, c);
