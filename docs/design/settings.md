@@ -22,7 +22,7 @@ UIラベルはAGENTS.mdの言語ルールに従い英語とする。
 | `clock.enabled` | Show clock on display | Display | 真偽 | - | true | v0.3.0 | 電子レンジのLED表示に現在時刻を出す |
 | `clock.format` | Clock format | Display | 選択 | 24h / 12h | 24h | v0.3.0 | 時刻の表示形式 |
 | `background.time_of_day` | Time-of-day background | Display | 真偽 | - | true | v0.5.0 | 背景の色を、ローカル時刻に応じて、夜、夜明け、昼、夕方、夜とゆっくり変える。どの時刻も暗い色に留める(ビジュアルデザイン方針のG-3、G-5)。falseは、終日、夜の色(`#060812`。v0.4.0までの背景)。色は`core::sky`が決める([計画0010](../plans/0010-v0.5.0-time-of-day-and-timer.md)のF-01、F-02、E-1) |
-| `theme.background` | Background | Extras | 選択 | black / night_sky / time_of_day | black | v0.4.0 | 背景(time_of_dayは時刻で変化) |
+| `theme.background` | Background | Extras | 選択 | black / night_sky | black | 未定 | 背景の模様(候補)。時刻での変化は`background.time_of_day`に移した([計画0010](../plans/0010-v0.5.0-time-of-day-and-timer.md)のE-1) |
 | `theme.seasonal` | Seasonal themes | Extras | 真偽 | - | true | v0.4.0 | 季節・記念日のテーマを有効にする |
 | `extras.surprises` | Surprises | Extras | 真偽 | - | true | v0.5.0 | まれに起こる隠し要素を有効にする |
 
