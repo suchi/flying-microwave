@@ -237,7 +237,7 @@ impl PreviewApp {
 
     fn redraw(&mut self) {
         let local = Some(win::local_time());
-        let led = clock::led_mask(local, self.clock.format, self.clock.enabled);
+        let clock_mask = clock::led_mask(local, self.clock.format, self.clock.enabled);
         let background = sky::background_rgb(local, self.background.time_of_day);
         let (Some(window), Some(world), Some(gpu), Some(target)) = (
             self.window.as_ref(),
@@ -264,7 +264,7 @@ impl PreviewApp {
             None => FramePacer::new(self.max_fps, None).frame_period(),
         };
         let attempts = self.stats.attempted();
-        let frame = target.draw(gpu, &world.instances(), led, background, signal_wait);
+        let frame = target.draw(gpu, &world.instances(), clock_mask, background, signal_wait);
         // Incident 0035, plan 0005, D-24 (6): counted by the app, which
         // outlives the surface target.
         if let Some(took) = target

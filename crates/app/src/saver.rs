@@ -939,7 +939,7 @@ impl SaverApp {
     /// frame was presented. A window with no target is not drawn here.
     fn try_draw(&mut self, position: usize, now: Instant) -> bool {
         let local = Some(win::local_time());
-        let led = clock::led_mask(local, self.clock.format, self.clock.enabled);
+        let clock_mask = clock::led_mask(local, self.clock.format, self.clock.enabled);
         let background = sky::background_rgb(local, self.background.time_of_day);
         let w = &mut self.windows[position];
         let (Some(target), Some(gpu)) = (w.target.as_mut(), self.gpu.as_ref()) else {
@@ -982,7 +982,7 @@ impl SaverApp {
             }
         };
         w.last_frame = Some(now);
-        let frame = target.draw(gpu, &flyers, led, background, w.pacer.frame_period());
+        let frame = target.draw(gpu, &flyers, clock_mask, background, w.pacer.frame_period());
         let timings = target.timings();
         w.stats.timed(timings.wait, timings.present, timings.total);
         // Incident 0035, plan 0005, D-24 (6): the attempt number is that of

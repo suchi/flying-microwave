@@ -342,7 +342,8 @@ impl StandaloneApp {
 
     fn redraw(&mut self) {
         let local = Some(win::local_time());
-        let led = clock::led_mask(local, self.config.clock.format, self.config.clock.enabled);
+        let clock_mask =
+            clock::led_mask(local, self.config.clock.format, self.config.clock.enabled);
         let background = sky::background_rgb(local, self.config.background.time_of_day);
         let (Some(window), Some(world), Some(gpu), Some(target)) = (
             self.window.as_ref(),
@@ -369,7 +370,7 @@ impl StandaloneApp {
             None => FramePacer::new(self.config.display.max_fps.value(), None).frame_period(),
         };
         let attempts = self.stats.attempted();
-        let frame = target.draw(gpu, &world.instances(), led, background, signal_wait);
+        let frame = target.draw(gpu, &world.instances(), clock_mask, background, signal_wait);
         if let Some(took) = target
             .timings()
             .acquire
