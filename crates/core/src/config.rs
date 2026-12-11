@@ -11,7 +11,7 @@ use std::ops::RangeInclusive;
 use serde::Serialize;
 use toml::{Table, Value};
 
-use crate::clock::ClockFormat;
+use crate::clock::{ClockFormat, ClockMode};
 use crate::flight::Style;
 use crate::sim::SimParams;
 
@@ -65,6 +65,9 @@ pub struct Clock {
     pub enabled: bool,
     /// `clock.format`: 24 or 12 hours.
     pub format: ClockFormat,
+    /// `clock.mode`: the time, a countdown timer, or both on different
+    /// microwaves (from v0.5.0; plan 0010, E-1).
+    pub mode: ClockMode,
 }
 
 impl Default for Clock {
@@ -72,6 +75,7 @@ impl Default for Clock {
         Self {
             enabled: true,
             format: ClockFormat::H24,
+            mode: ClockMode::Mixed,
         }
     }
 }
@@ -384,6 +388,12 @@ impl Loaded {
                     |v| v.as_str().and_then(ClockFormat::from_name),
                     defaults.clock.format,
                 ),
+                mode: reader.choice(
+                    clock,
+                    "clock.mode",
+                    |v| v.as_str().and_then(ClockMode::from_name),
+                    defaults.clock.mode,
+                ),
             },
             background: Background {
                 time_of_day: reader.choice(
@@ -535,6 +545,7 @@ struct BackgroundV1 {
 struct ClockV1 {
     enabled: bool,
     format: &'static str,
+    mode: &'static str,
 }
 
 #[derive(Serialize)]
@@ -584,6 +595,7 @@ pub fn to_toml(config: &Config) -> String {
         clock: ClockV1 {
             enabled: config.clock.enabled,
             format: config.clock.format.name(),
+            mode: config.clock.mode.name(),
         },
         background: BackgroundV1 {
             time_of_day: config.background.time_of_day,
@@ -626,6 +638,7 @@ mod tests {
         assert_eq!(c.input.exit_sensitivity, ExitSensitivity::Medium);
         assert!(c.clock.enabled);
         assert_eq!(c.clock.format, ClockFormat::H24);
+        assert_eq!(c.clock.mode, ClockMode::Mixed);
         assert!(c.background.time_of_day);
     }
 
@@ -707,7 +720,7 @@ mod tests {
              [flight]\ncount = 30\nspeed = 2.5\nscale = 0.75\nstyle = \"level\"\nfood_count = 0\n\
              [display]\nmax_fps = 0\nmonitors = \"primary\"\none_space = false\n\
              [input]\nexit_sensitivity = \"high\"\n\
-             [clock]\nenabled = false\nformat = \"12h\"\n\
+             [clock]\nenabled = false\nformat = \"12h\"\nmode = \"timer\"\n\
              [background]\ntime_of_day = false\n",
         );
         assert_eq!(
@@ -731,6 +744,7 @@ mod tests {
                 clock: Clock {
                     enabled: false,
                     format: ClockFormat::H12,
+                    mode: ClockMode::Timer,
                 },
                 background: Background { time_of_day: false },
             }
@@ -900,7 +914,14 @@ mod tests {
             config("[clock]\nformat = \"12h\"").clock.format,
             ClockFormat::H12
         );
+        for mode in ClockMode::ALL {
+            let text = format!("[clock]\nmode = \"{}\"", mode.name());
+            assert_eq!(config(&text).clock.mode, mode, "{text}");
+        }
         for text in [
+            "[clock]\nmode = \"Timer\"",
+            "[clock]\nmode = \"both\"",
+            "[clock]\nmode = 1",
             "[clock]\nenabled = \"false\"",
             "[clock]\nenabled = 0",
             "[clock]\nformat = \"12H\"",
@@ -911,6 +932,10 @@ mod tests {
             assert_eq!(loaded.config.clock, Clock::default(), "{text}");
             assert!(!loaded.notes.is_empty(), "{text}");
         }
+        // A file of v0.4.0 has no clock.mode: mixed, without a note.
+        let loaded = load("schema_version = 3\n[clock]\nenabled = true\nformat = \"12h\"");
+        assert_eq!(loaded.config.clock.mode, ClockMode::Mixed);
+        assert!(loaded.notes.is_empty(), "{:?}", loaded.notes);
         // A file of v0.2.0 has no [clock]: the defaults, without a note.
         let loaded = load("schema_version = 1\n[flight]\ncount = 3");
         assert_eq!(loaded.config.clock, Clock::default());
@@ -1065,6 +1090,7 @@ mod tests {
              [clock]\n\
              enabled = true\n\
              format = \"24h\"\n\
+             mode = \"mixed\"\n\
              \n\
              [background]\n\
              time_of_day = true\n"
@@ -1092,6 +1118,7 @@ mod tests {
             clock: Clock {
                 enabled: false,
                 format: ClockFormat::H12,
+                mode: ClockMode::Clock,
             },
             background: Background { time_of_day: false },
         };

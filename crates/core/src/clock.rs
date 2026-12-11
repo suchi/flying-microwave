@@ -35,6 +35,38 @@ impl ClockFormat {
     }
 }
 
+/// `clock.mode`: what the LED displays show (plan 0010, F-05 and E-1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ClockMode {
+    /// `"clock"`: every microwave shows the local time.
+    Clock,
+    /// `"timer"`: every microwave shows a countdown timer.
+    Timer,
+    /// `"mixed"`: each microwave shows the time or a timer, half and half,
+    /// drawn each time it appears.
+    #[default]
+    Mixed,
+}
+
+impl ClockMode {
+    /// Every choice, in the order the settings window lists them.
+    pub const ALL: [ClockMode; 3] = [ClockMode::Clock, ClockMode::Timer, ClockMode::Mixed];
+
+    /// The value in the settings file.
+    pub fn name(self) -> &'static str {
+        match self {
+            ClockMode::Clock => "clock",
+            ClockMode::Timer => "timer",
+            ClockMode::Mixed => "mixed",
+        }
+    }
+
+    /// The mode of a value in the settings file; values are exact.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.name() == name)
+    }
+}
+
 /// A local time of day.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LocalTime {
@@ -330,5 +362,17 @@ mod tests {
         assert_eq!(Led::End.mask(clock), END_MASK);
         // A clock that is off or unknown does not change the timer.
         assert_eq!(Led::Timer { seconds: 3 }.mask(0), timer_mask(3));
+    }
+
+    #[test]
+    fn mode_names_are_exact_and_mixed_is_the_default() {
+        assert_eq!(ClockMode::from_name("clock"), Some(ClockMode::Clock));
+        assert_eq!(ClockMode::from_name("timer"), Some(ClockMode::Timer));
+        assert_eq!(ClockMode::from_name("mixed"), Some(ClockMode::Mixed));
+        assert_eq!(ClockMode::from_name("Mixed"), None);
+        assert_eq!(ClockMode::default(), ClockMode::Mixed);
+        for mode in ClockMode::ALL {
+            assert_eq!(ClockMode::from_name(mode.name()), Some(mode));
+        }
     }
 }
