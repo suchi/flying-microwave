@@ -24,7 +24,7 @@ use eframe::egui::{
     self, Align, Button, Color32, CornerRadius, FontFamily, FontId, Frame, Label, Layout, Margin,
     RichText, Slider, Stroke, TextStyle, Theme, Ui, vec2,
 };
-use flying_microwave_core::clock::ClockFormat;
+use flying_microwave_core::clock::{ClockFormat, ClockMode};
 use flying_microwave_core::config::{
     self, COUNT_RANGE, Config, ExitSensitivity, FOOD_COUNT_RANGE, MaxFps, Monitors, SCALE_RANGE,
     SPEED_RANGE,
@@ -644,6 +644,21 @@ impl SettingsApp {
                 ui.radio_value(&mut clock.format, ClockFormat::H12, "12-hour");
             });
         });
+        row(
+            ui,
+            "LED display",
+            Some("\"Timer\" counts down and food pops out at zero; \"Mixed\" shows both."),
+            |ui| {
+                ui.add_enabled_ui(clock.enabled, |ui| {
+                    ui.spacing_mut().item_spacing.x = 18.0;
+                    for (choice, name) in
+                        ClockMode::ALL.into_iter().zip(["Clock", "Timer", "Mixed"])
+                    {
+                        ui.radio_value(&mut clock.mode, choice, name);
+                    }
+                });
+            },
+        );
         let background = &mut self.form.background;
         row(
             ui,
