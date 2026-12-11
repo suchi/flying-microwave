@@ -634,7 +634,7 @@ impl SettingsApp {
             },
         );
         let clock = &mut self.form.clock;
-        row(ui, "Show clock on display", None, |ui| {
+        row(ui, "Show LED display", None, |ui| {
             ui.checkbox(&mut clock.enabled, "");
         });
         row(ui, "Clock format", None, |ui| {
