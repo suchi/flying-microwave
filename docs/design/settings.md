@@ -19,8 +19,9 @@ UIラベルはAGENTS.mdの言語ルールに従い英語とする。
 | `display.one_space` | One space | Display | 真偽 | true / false | true | v0.4.0 | `display.monitors`がallのとき、すべてのモニタを囲む四角を1つの空間にし、電子レンジと食べ物がモニタをまたいで飛ぶ。数は主のモニタあたりの設定の数を、すべてのモニタを囲む四角の面積に比べて増やす(すきまのある配置でも、モニタの上の密度を保つため)。falseはモニタごとに別の空間(v0.3.0までの動き)。primaryのときは使わない([計画0009](../plans/0009-v0.4.0-standalone-and-one-space.md)のD-1、D-2) |
 | `input.exit_sensitivity` | Mouse sensitivity | Display | 選択 | low / medium / high | medium | v0.2.0 | 終了と判定するマウス移動の閾値。スクリーン座標の物理ピクセルで、low=48、medium=16、high=4(2026-11-09に、`v0.2.0-alpha.4`の実機で、3つとも想定どおりに終わることを確かめた。計画0004のD-16) |
 | `flight.food_count` | Number of food items | Flight | 整数 | 0〜30 | 4 | v0.3.0 | 電子レンジとは別に飛ぶ食べ物の数。電子レンジの数を変えずに追加できるよう、別の項目にする |
-| `clock.enabled` | Show clock on display | Display | 真偽 | - | true | v0.3.0 | 電子レンジのLED表示に現在時刻を出す |
+| `clock.enabled` | Show clock on display | Display | 真偽 | - | true | v0.3.0 | 電子レンジのLED表示に現在時刻を出す。v0.5.0からは、falseでLED表示をすべて消す(タイマーも`End`も食べ物の飛び出しもない。[計画0010](../plans/0010-v0.5.0-time-of-day-and-timer.md)) |
 | `clock.format` | Clock format | Display | 選択 | 24h / 12h | 24h | v0.3.0 | 時刻の表示形式 |
+| `clock.mode` | LED display | Display | 選択 | clock / timer / mixed | mixed | v0.5.0 | LED表示に出すもの。clockは時刻。timerはタイマーで、電子レンジが現れるたびに3秒から8秒の初期値を決め、シミュレーションの時間で1秒ごとに減らす(`0:05`の形)。0になると`End`を約1秒出し、その電子レンジから食べ物を1つ、前方へ少し速く飛び出させ(画面の外で消える)、新しい初期値で数え直す。mixedは、電子レンジが現れるたびに50%でclockかtimerを決める。`clock.enabled`がfalseのときは使わない([計画0010](../plans/0010-v0.5.0-time-of-day-and-timer.md)のF-03からF-05、E-1、E-2) |
 | `background.time_of_day` | Time-of-day background | Display | 真偽 | - | true | v0.5.0 | 背景の色を、ローカル時刻に応じて、夜、夜明け、昼、夕方、夜とゆっくり変える。どの時刻も暗い色に留める(ビジュアルデザイン方針のG-3、G-5)。falseは、終日、夜の色(`#060812`。v0.4.0までの背景)。色は`core::sky`が決める([計画0010](../plans/0010-v0.5.0-time-of-day-and-timer.md)のF-01、F-02、E-1) |
 | `theme.seasonal` | Seasonal themes | Extras | 真偽 | - | true | v0.4.0 | 季節・記念日のテーマを有効にする |
 | `extras.surprises` | Surprises | Extras | 真偽 | - | true | v0.5.0 | まれに起こる隠し要素を有効にする |
@@ -59,6 +60,7 @@ exit_sensitivity = "medium"
 [clock]
 enabled = true
 format = "24h"
+mode = "mixed"
 
 [background]
 time_of_day = true
@@ -101,6 +103,6 @@ flowchart LR
 - タブ構成: Flight / Display / Extras / About(Extrasは上記のとおりPhase 4から)。
 - Aboutにはバージョン、ライセンス、依存ライブラリのライセンス表記、着想元についての説明([先行作品と知的財産上の配慮](../research/prior-art-and-ip.md)のIP-1の範囲)、プロジェクトのURLを表示する。
 - 保存に失敗した場合は、設定画面内にエラーメッセージを表示する(設定画面は利用者の操作中なので表示してよい)。
-- 選択肢のUIラベル: `flight.style`はTumbling・Level、`clock.format`は24-hour・12-hour、`display.max_fps`はMatch monitor・30 fps・60 fps・120 fps、`display.monitors`はAll monitors・Primary only、`input.exit_sensitivity`はLow・Medium・High。
+- 選択肢のUIラベル: `flight.style`はTumbling・Level、`clock.format`は24-hour・12-hour、`clock.mode`はClock・Timer・Mixed、`display.max_fps`はMatch monitor・30 fps・60 fps・120 fps、`display.monitors`はAll monitors・Primary only、`input.exit_sensitivity`はLow・Medium・High。
 - 設定画面を開けないとき(GPUの初期化の失敗など)は、メッセージボックスで、開けなかったことと設定ファイルのパスを示し、終了コード7で終わる([ADR-0027](../adr/0027-settings-file-handling-from-v0.3.0.md)のE-4)。GPUの初期化が15秒で終わらないときも同じ扱いにする(`/s`・`/p`と同じ上限。[計画0004](../plans/0004-v0.2.0-settings.md)のD-17、[計画0005](../plans/0005-v0.3.0-visuals-and-clock.md)のD-1)。
 - Phase 1と`v0.1.x`の`/c`は、設定画面の代わりに「設定は今後のバージョンで追加する」旨のメッセージボックス(Win32の`MessageBoxW`)を表示していた。v0.2.0の試作版から、設定画面(eframe)を表示する。
