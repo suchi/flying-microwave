@@ -13,6 +13,7 @@ pub mod monitors;
 pub mod pacing;
 pub mod rng;
 pub mod sim;
+pub mod sky;
 pub mod space;
 pub mod span;
 pub mod standalone;
