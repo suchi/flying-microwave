@@ -31,6 +31,7 @@ use flying_microwave_core::frame_loop::{Flow, next_flow, wake_times};
 use flying_microwave_core::monitors::{self, Area, Change};
 use flying_microwave_core::pacing::{FramePacer, Pace};
 use flying_microwave_core::sim::SimParams;
+use flying_microwave_core::sky;
 use flying_microwave_core::span::{self, Space};
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
@@ -132,6 +133,8 @@ struct SaverApp {
     style: Style,
     /// The `[clock]` table of the settings.
     clock: config::Clock,
+    /// The `[background]` table of the settings.
+    background: config::Background,
     /// `display.max_fps`.
     max_fps: u32,
     /// `display.monitors = "primary"`.
@@ -198,6 +201,7 @@ pub fn run() -> i32 {
         params: SimParams::default(),
         style: Style::default(),
         clock: config::Clock::default(),
+        background: config::Background::default(),
         max_fps: 0,
         only_primary: false,
         one_space: false,
@@ -417,6 +421,7 @@ impl SaverApp {
         self.params = config.sim_params();
         self.style = config.flight.style;
         self.clock = config.clock;
+        self.background = config.background;
         self.max_fps = config.display.max_fps.value();
         self.only_primary = config.display.monitors == Monitors::Primary;
         self.one_space = config.display.one_space && !self.only_primary;
@@ -933,11 +938,9 @@ impl SaverApp {
     /// Tries to draw the window at `position` (ADR-0025). Returns whether a
     /// frame was presented. A window with no target is not drawn here.
     fn try_draw(&mut self, position: usize, now: Instant) -> bool {
-        let led = clock::led_mask(
-            Some(win::local_time()),
-            self.clock.format,
-            self.clock.enabled,
-        );
+        let local = Some(win::local_time());
+        let led = clock::led_mask(local, self.clock.format, self.clock.enabled);
+        let background = sky::background_rgb(local, self.background.time_of_day);
         let w = &mut self.windows[position];
         let (Some(target), Some(gpu)) = (w.target.as_mut(), self.gpu.as_ref()) else {
             return false;
@@ -979,7 +982,7 @@ impl SaverApp {
             }
         };
         w.last_frame = Some(now);
-        let frame = target.draw(gpu, &flyers, led, w.pacer.frame_period());
+        let frame = target.draw(gpu, &flyers, led, background, w.pacer.frame_period());
         let timings = target.timings();
         w.stats.timed(timings.wait, timings.present, timings.total);
         // Incident 0035, plan 0005, D-24 (6): the attempt number is that of

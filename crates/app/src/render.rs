@@ -833,8 +833,9 @@ impl Target {
         }
     }
 
-    /// Draws one frame, with the segments of the LED clocks in `led`
-    /// (`core::clock::led_mask`). Waits for the swap chain for at most
+    /// Draws one frame on the 8-bit RGB `background`
+    /// (`core::sky::background_rgb`), with the segments of the LED clocks in
+    /// `led` (`core::clock::led_mask`). Waits for the swap chain for at most
     /// `signal_wait` (one frame; ADR-0028). Returns why the frame was
     /// skipped, if it was.
     pub fn draw(
@@ -842,10 +843,11 @@ impl Target {
         gpu: &Gpu,
         flyers: &[FlyerInstance],
         led: u32,
+        background: [u8; 3],
         signal_wait: Duration,
     ) -> Frame {
         let started = Instant::now();
-        let frame = self.draw_timed(gpu, flyers, led, signal_wait);
+        let frame = self.draw_timed(gpu, flyers, led, background, signal_wait);
         self.timings.total = started.elapsed();
         frame
     }
@@ -856,6 +858,7 @@ impl Target {
         gpu: &Gpu,
         flyers: &[FlyerInstance],
         led: u32,
+        background: [u8; 3],
         signal_wait: Duration,
     ) -> Frame {
         use wgpu::CurrentSurfaceTexture as Acquired;
@@ -924,7 +927,7 @@ impl Target {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("frame"),
             });
-        let [r, g, b] = model::BACKGROUND_RGB.map(|c| f64::from(c) / 255.0);
+        let [r, g, b] = background.map(|c| f64::from(c) / 255.0);
         {
             // Dropping the pass at the end of this block ends it.
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

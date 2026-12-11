@@ -18,9 +18,6 @@ use flying_microwave_core::flight::{FlyerInstance, Food, Kind};
 use flying_microwave_core::sim::BODY_COLORS;
 use flying_microwave_core::space::{Mat4, Quat, Vec3};
 
-/// Background color (8-bit RGB). Dark, as guideline G-5 asks.
-pub const BACKGROUND_RGB: [u8; 3] = [6, 8, 18];
-
 /// The body sheets, in the order of [`FlyerInstance::color`].
 pub const BODY_SVGS: [&str; BODY_COLORS as usize] = [
     include_str!("../../../assets/sprites/microwave-body-silver.svg"),
