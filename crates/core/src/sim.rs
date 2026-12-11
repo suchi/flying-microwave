@@ -8,6 +8,8 @@
 
 use std::time::Duration;
 
+use crate::clock::ClockMode;
+
 /// Length of one simulation step (about 1/120 s).
 pub const TIME_STEP: Duration = Duration::from_nanos(8_333_333);
 
@@ -35,6 +37,10 @@ pub struct SimParams {
     pub scale: f32,
     /// Number of food items flying besides the `count` microwaves.
     pub food_count: u32,
+    /// `clock.enabled`: off, every LED display is dark, with no timer.
+    pub clock_enabled: bool,
+    /// `clock.mode`: what the LED displays show (plan 0010, F-05).
+    pub clock_mode: ClockMode,
 }
 
 impl Default for SimParams {
@@ -44,6 +50,8 @@ impl Default for SimParams {
             speed: 1.0,
             scale: 1.0,
             food_count: 4,
+            clock_enabled: true,
+            clock_mode: ClockMode::Mixed,
         }
     }
 }
@@ -59,5 +67,7 @@ mod tests {
         assert_eq!(p.speed, 1.0);
         assert_eq!(p.scale, 1.0);
         assert_eq!(p.food_count, 4);
+        assert!(p.clock_enabled);
+        assert_eq!(p.clock_mode, ClockMode::Mixed);
     }
 }

@@ -256,6 +256,8 @@ impl Config {
             speed: self.flight.speed as f32,
             scale: self.flight.scale as f32,
             food_count: self.flight.food_count,
+            clock_enabled: self.clock.enabled,
+            clock_mode: self.clock.mode,
         }
     }
 }
@@ -1139,7 +1141,10 @@ mod tests {
 
     #[test]
     fn flight_settings_become_the_simulation_parameters() {
-        let c = config("[flight]\ncount = 20\nspeed = 2.5\nscale = 0.5\nfood_count = 7");
+        let c = config(
+            "[flight]\ncount = 20\nspeed = 2.5\nscale = 0.5\nfood_count = 7\n\
+             [clock]\nenabled = false\nmode = \"timer\"",
+        );
         assert_eq!(
             c.sim_params(),
             SimParams {
@@ -1147,6 +1152,8 @@ mod tests {
                 speed: 2.5,
                 scale: 0.5,
                 food_count: 7,
+                clock_enabled: false,
+                clock_mode: ClockMode::Timer,
             }
         );
         assert_eq!(Config::default().sim_params(), SimParams::default());

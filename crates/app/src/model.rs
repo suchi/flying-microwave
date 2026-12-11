@@ -1014,6 +1014,7 @@ pub fn glass_order(flyers: &[FlyerInstance]) -> Vec<usize> {
 
 #[cfg(test)]
 mod tests {
+    use flying_microwave_core::clock::Led;
     use flying_microwave_core::flight::{BODY_SIZE, BOUNDING_RADIUS, Food, Kind, door_angle};
 
     use super::*;
@@ -1039,6 +1040,7 @@ mod tests {
             turntable_phase: 0.0,
             color: 0,
             kind: Kind::Microwave,
+            led: Led::Off,
         }
     }
 
