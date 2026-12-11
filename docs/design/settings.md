@@ -21,6 +21,7 @@ UIラベルはAGENTS.mdの言語ルールに従い英語とする。
 | `flight.food_count` | Number of food items | Flight | 整数 | 0〜30 | 4 | v0.3.0 | 電子レンジとは別に飛ぶ食べ物の数。電子レンジの数を変えずに追加できるよう、別の項目にする |
 | `clock.enabled` | Show clock on display | Display | 真偽 | - | true | v0.3.0 | 電子レンジのLED表示に現在時刻を出す |
 | `clock.format` | Clock format | Display | 選択 | 24h / 12h | 24h | v0.3.0 | 時刻の表示形式 |
+| `background.time_of_day` | Time-of-day background | Display | 真偽 | - | true | v0.5.0 | 背景の色を、ローカル時刻に応じて、夜、夜明け、昼、夕方、夜とゆっくり変える。どの時刻も暗い色に留める(ビジュアルデザイン方針のG-3、G-5)。falseは、終日、夜の色(`#060812`。v0.4.0までの背景)。色は`core::sky`が決める([計画0010](../plans/0010-v0.5.0-time-of-day-and-timer.md)のF-01、F-02、E-1) |
 | `theme.background` | Background | Extras | 選択 | black / night_sky / time_of_day | black | v0.4.0 | 背景(time_of_dayは時刻で変化) |
 | `theme.seasonal` | Seasonal themes | Extras | 真偽 | - | true | v0.4.0 | 季節・記念日のテーマを有効にする |
 | `extras.surprises` | Surprises | Extras | 真偽 | - | true | v0.5.0 | まれに起こる隠し要素を有効にする |
@@ -35,10 +36,10 @@ UIラベルはAGENTS.mdの言語ルールに従い英語とする。
 
 ## 設定ファイル
 
-TOML形式とする([ADR-0004](../adr/0004-store-settings-as-toml.md))。場所は`%APPDATA%\FlyingMicrowave\config.toml`([計画0004](../plans/0004-v0.2.0-settings.md)のD-1)。テストのために、環境変数`FLYING_MICROWAVE_CONFIG_DIR`(ドライブ文字で始まる絶対パス。空の値は指定なしとし、それ以外の値はエラーにして本当の設定ファイルを使わない)でフォルダを上書きできる([ADR-0027](../adr/0027-settings-file-handling-from-v0.3.0.md)のE-1。計画0004のD-12)。`schema_version`は、設定項目を加えた版で1つ上げる(v0.2.0は1、v0.3.0は2、v0.4.0は3。古い版のファイルも読み、ないキーは既定値にする。[ADR-0027](../adr/0027-settings-file-handling-from-v0.3.0.md)のE-3)。
+TOML形式とする([ADR-0004](../adr/0004-store-settings-as-toml.md))。場所は`%APPDATA%\FlyingMicrowave\config.toml`([計画0004](../plans/0004-v0.2.0-settings.md)のD-1)。テストのために、環境変数`FLYING_MICROWAVE_CONFIG_DIR`(ドライブ文字で始まる絶対パス。空の値は指定なしとし、それ以外の値はエラーにして本当の設定ファイルを使わない)でフォルダを上書きできる([ADR-0027](../adr/0027-settings-file-handling-from-v0.3.0.md)のE-1。計画0004のD-12)。`schema_version`は、設定項目を加えた版で1つ上げる(v0.2.0は1、v0.3.0は2、v0.4.0は3、v0.5.0は4。古い版のファイルも読み、ないキーは既定値にする。[ADR-0027](../adr/0027-settings-file-handling-from-v0.3.0.md)のE-3)。
 
 ```toml
-schema_version = 3
+schema_version = 4
 
 [flight]
 count = 12
@@ -58,6 +59,9 @@ exit_sensitivity = "medium"
 [clock]
 enabled = true
 format = "24h"
+
+[background]
+time_of_day = true
 ```
 
 ## 検証規則
