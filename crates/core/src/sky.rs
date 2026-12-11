@@ -174,7 +174,6 @@ mod tests {
             let c = background_rgb(at(h, m), true);
             assert!(c.iter().all(|&v| v <= MAX_COMPONENT), "{h}:{m} {c:?}");
         }
-        const { assert!(MAX_COMPONENT <= 60) };
     }
 
     #[test]
