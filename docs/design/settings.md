@@ -23,7 +23,7 @@ UIラベルはAGENTS.mdの言語ルールに従い英語とする。
 | `clock.format` | Clock format | Display | 選択 | 24h / 12h | 24h | v0.3.0 | 時刻の表示形式 |
 | `theme.background` | Background | Extras | 選択 | black / night_sky / time_of_day | black | 未定 | 背景(time_of_dayは時刻で変化) |
 | `theme.seasonal` | Seasonal themes | Extras | 真偽 | - | true | 未定 | 季節・記念日のテーマを有効にする |
-| `extras.surprises` | Surprises | Extras | 真偽 | - | true | v0.5.0 | まれに起こる隠し要素を有効にする |
+| `extras.surprises` | Surprises | Extras | 真偽 | - | true | 未定 | まれに起こる隠し要素を有効にする |
 
 タブの導入時期: Flight・Display・AboutはPhase 2(v0.2.0)、Extrasは、時間で変わる演出の設定を入れる版で追加する(版は未定。[計画0008](../plans/0008-agents-md-reorganization.md)のD-1で、元のPhase 4はv0.4.0のあとに移った)。
 
