@@ -644,6 +644,15 @@ impl SettingsApp {
                 ui.radio_value(&mut clock.format, ClockFormat::H12, "12-hour");
             });
         });
+        let background = &mut self.form.background;
+        row(
+            ui,
+            "Time-of-day background",
+            Some("The background slowly changes through night, dawn, day and dusk."),
+            |ui| {
+                ui.checkbox(&mut background.time_of_day, "");
+            },
+        );
     }
 
     fn about(&self, ui: &mut Ui) {
