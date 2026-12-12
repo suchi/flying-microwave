@@ -7,6 +7,10 @@
 //! left (left 2, down 1, as in v0.2.0), at the same speed whatever its depth,
 //! so farther flyers look smaller and slower (F-08).
 //!
+//! Each microwave carries what its LED display shows: the clock, or a
+//! countdown timer that shows `End` at zero and lets one food item burst out
+//! forward, which is removed once it leaves the view (plan 0010, T-06).
+//!
 //! The world advances in fixed steps of [`TIME_STEP`] (from [`crate::sim`]),
 //! at most [`MAX_ELAPSED`] per call, and rendering interpolates between the
 //! previous and the current step, so motion stays smooth at any display
@@ -18,8 +22,10 @@
 //! rotation is checked on a directly connected monitor with `v0.3.0-alpha.5`.
 
 use std::f32::consts::TAU;
+use std::ops::RangeInclusive;
 use std::time::Duration;
 
+use crate::clock::{ClockMode, Led};
 use crate::rng::Rng;
 use crate::sim::{BODY_COLORS, MAX_ELAPSED, SimParams, TIME_STEP};
 use crate::space::{Mat4, Quat, Vec3};
@@ -72,6 +78,21 @@ const TURNTABLE_RATE: f32 = 0.1;
 const LEVEL_YAW_DEG: f32 = -30.0;
 const LEVEL_PITCH_DEG: f32 = 20.0;
 const LEVEL_ROLL_DEG: f32 = 8.0;
+
+/// Simulation steps in one second of the timer (plan 0010, F-03): the
+/// timer counts the fixed steps, not the wall clock, so it pauses with the
+/// simulation. 120 steps of [`TIME_STEP`] are one second within 1 µs.
+const STEPS_PER_SECOND: u32 = (1_000_000_000 / TIME_STEP.as_nanos()) as u32;
+/// Steps that `End` is shown when a timer reaches zero: about one second
+/// (plan 0010, F-04).
+const END_STEPS: u32 = STEPS_PER_SECOND;
+/// Range of the timer's starting value in whole seconds, drawn each time a
+/// microwave appears and each time its timer starts again (plan 0010, E-2).
+const TIMER_SECONDS: RangeInclusive<u32> = 3..=8;
+/// Speed of a food item that bursts out of a microwave, relative to that
+/// microwave: forward, a little faster, so that it leaves the microwave
+/// behind.
+const BURST_SPEED_FACTOR: f32 = 1.5;
 
 /// Flight direction (left 2, down 1) normalized: (-2, -1, 0) / sqrt(5).
 const DIRECTION: Vec3 = Vec3::new(-0.894_427_2, -0.447_213_6, 0.0);
@@ -148,6 +169,8 @@ pub struct FlyerInstance {
     /// A microwave or a food item. Food has no door and no turntable; its
     /// door angle and turntable phase are not used.
     pub kind: Kind,
+    /// What the LED display shows; always [`Led::Off`] for food.
+    pub led: Led,
 }
 
 /// The projection matrix of the camera for a screen of the given `aspect`
@@ -200,6 +223,36 @@ struct Flyer {
     turntable: f32,
     color: u8,
     kind: Kind,
+    display: Display,
+    /// A food item that burst out of a microwave: it is removed, not
+    /// respawned, when it leaves the view (plan 0010, N-02).
+    temporary: bool,
+}
+
+/// The LED display of a flyer, counted in steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Display {
+    Off,
+    Clock,
+    /// Steps left until the timer reaches zero.
+    Timer(u32),
+    /// Steps left showing `End`.
+    End(u32),
+}
+
+impl Display {
+    /// What the LED shows: the timer in whole seconds, rounded up, so that
+    /// it shows `0:01` in its last second and never `0:00`.
+    fn led(self) -> Led {
+        match self {
+            Display::Off => Led::Off,
+            Display::Clock => Led::Clock,
+            Display::Timer(steps) => Led::Timer {
+                seconds: steps.div_ceil(STEPS_PER_SECOND),
+            },
+            Display::End(_) => Led::End,
+        }
+    }
 }
 
 /// The simulated world: a set of flyers that cross the view.
@@ -218,6 +271,8 @@ pub struct World {
     scale: f32,
     /// Flight speed before the per-flyer factor.
     speed: f32,
+    /// What the LED displays show; `None` when `clock.enabled` is off.
+    clock: Option<ClockMode>,
     flyers: Vec<Flyer>,
     accumulator: Duration,
 }
@@ -255,6 +310,7 @@ impl World {
             margin_y: radius * (1.0 + tan_y * tan_y).sqrt(),
             scale: params.scale,
             speed: FLIGHT_SPEED * params.speed,
+            clock: params.clock_enabled.then_some(params.clock_mode),
             flyers: Vec::new(),
             accumulator: Duration::ZERO,
         };
@@ -310,6 +366,7 @@ impl World {
                     turntable_phase: interpolate_phase(f.prev_turntable, f.turntable, alpha),
                     color: f.color,
                     kind: f.kind,
+                    led: f.display.led(),
                 }
             })
             .collect()
@@ -320,10 +377,15 @@ impl World {
         (self.accumulator.as_secs_f64() / TIME_STEP.as_secs_f64()) as f32
     }
 
-    /// Runs one fixed step: moves every flyer and respawns those that left
-    /// the view.
+    /// Runs one fixed step: moves every flyer, runs the timers, respawns
+    /// the flyers that left the view and removes the burst food that left
+    /// it.
     fn step(&mut self) {
         let dt = TIME_STEP.as_secs_f32();
+        // Where food bursts out this step: the position and the velocity of
+        // each microwave whose timer reached zero.
+        let mut bursts = Vec::new();
+        let mut left = 0;
         for i in 0..self.flyers.len() {
             let f = &mut self.flyers[i];
             f.prev_position = f.position;
@@ -334,13 +396,70 @@ impl World {
             f.flap = wrap_phase(f.flap + f.flap_rate * dt);
             f.prev_turntable = f.turntable;
             f.turntable = wrap_phase(f.turntable + TURNTABLE_RATE * dt);
-            // Flyers leave through the left and the bottom of the view.
-            let p = f.position;
-            let (hx, hy) = self.half_extents(-p.z);
-            if p.x < -hx || p.y < -hy {
-                let food = matches!(self.flyers[i].kind, Kind::Food(_));
-                self.flyers[i] = self.respawn(food);
+            match f.display {
+                Display::Timer(steps) if steps <= 1 => {
+                    f.display = Display::End(END_STEPS);
+                    bursts.push((f.position, f.velocity));
+                }
+                Display::Timer(steps) => f.display = Display::Timer(steps - 1),
+                Display::End(steps) if steps <= 1 => {
+                    f.display = Display::Timer(Self::timer_steps(&mut self.rng));
+                }
+                Display::End(steps) => f.display = Display::End(steps - 1),
+                Display::Off | Display::Clock => {}
             }
+            // Flyers leave through the left and the bottom of the view.
+            let (p, temporary) = (f.position, f.temporary);
+            let food = matches!(f.kind, Kind::Food(_));
+            if self.outside(p) {
+                if temporary {
+                    left += 1;
+                } else {
+                    self.flyers[i] = self.respawn(food);
+                }
+            }
+        }
+        if left > 0 {
+            let mut flyers = std::mem::take(&mut self.flyers);
+            flyers.retain(|f| !(f.temporary && self.outside(f.position)));
+            self.flyers = flyers;
+        }
+        for (position, velocity) in bursts {
+            let mut food = self.spawn(position, true);
+            food.velocity = velocity.scale(BURST_SPEED_FACTOR);
+            food.temporary = true;
+            self.flyers.push(food);
+        }
+    }
+
+    /// Whether a flyer centered at `p` has left the view through the left
+    /// or the bottom: its bounding sphere is fully outside.
+    fn outside(&self, p: Vec3) -> bool {
+        let (hx, hy) = self.half_extents(-p.z);
+        p.x < -hx || p.y < -hy
+    }
+
+    /// A new timer in steps: a whole number of seconds in [`TIMER_SECONDS`].
+    fn timer_steps(rng: &mut Rng) -> u32 {
+        let (low, high) = (*TIMER_SECONDS.start(), *TIMER_SECONDS.end());
+        // The top bits, as in `spawn`.
+        let pick = (rng.next_u64() >> 32) % u64::from(high - low + 1);
+        (low + pick as u32) * STEPS_PER_SECOND
+    }
+
+    /// The LED display of a microwave that appears now (plan 0010, F-05):
+    /// in the mixed mode, a timer or the clock, half and half.
+    fn new_display(&mut self) -> Display {
+        let timer = match self.clock {
+            None => return Display::Off,
+            Some(ClockMode::Clock) => false,
+            Some(ClockMode::Timer) => true,
+            Some(ClockMode::Mixed) => self.rng.next_f32() < 0.5,
+        };
+        if timer {
+            Display::Timer(Self::timer_steps(&mut self.rng))
+        } else {
+            Display::Clock
         }
     }
 
@@ -417,6 +536,11 @@ impl World {
         } else {
             Kind::Microwave
         };
+        let display = if food {
+            Display::Off
+        } else {
+            self.new_display()
+        };
         Flyer {
             // The previous state equals the new one so that interpolation
             // never draws a streak across the view or a jump of a phase.
@@ -435,6 +559,8 @@ impl World {
             turntable,
             color,
             kind,
+            display,
+            temporary: false,
         }
     }
 }
@@ -515,10 +641,12 @@ mod tests {
     const ASPECT: f32 = 16.0 / 9.0;
     const EPS: f32 = 1e-4;
 
+    /// Parameters with clocks only, so that no food bursts out of a timer.
     fn with_food(count: u32, food_count: u32) -> SimParams {
         SimParams {
             count,
             food_count,
+            clock_mode: ClockMode::Clock,
             ..SimParams::default()
         }
     }
@@ -607,10 +735,12 @@ mod tests {
         }
     }
 
+    /// Parameters of `count` microwaves with clocks only and no food.
     fn params(count: u32) -> SimParams {
         SimParams {
             count,
             food_count: 0,
+            clock_mode: ClockMode::Clock,
             ..SimParams::default()
         }
     }
@@ -667,6 +797,8 @@ mod tests {
             turntable: 0.0,
             color: 0,
             kind: Kind::Microwave,
+            display: Display::Clock,
+            temporary: false,
         }
     }
 
@@ -974,6 +1106,8 @@ mod tests {
                 speed,
                 scale: 1.0,
                 food_count: 0,
+                clock_mode: ClockMode::Clock,
+                ..SimParams::default()
             };
             let w = World::new(5, ASPECT, p, Style::Tumbling);
             for f in &w.flyers {
@@ -999,6 +1133,8 @@ mod tests {
                 speed: 1.0,
                 scale,
                 food_count: 0,
+                clock_mode: ClockMode::Clock,
+                ..SimParams::default()
             };
             let w = World::new(5, ASPECT, p, Style::Tumbling);
             for i in w.instances() {
@@ -1059,6 +1195,8 @@ mod tests {
                 speed: 1.0,
                 scale,
                 food_count: 0,
+                clock_mode: ClockMode::Clock,
+                ..SimParams::default()
             };
             let w = World::new(1, ASPECT, p, Style::Tumbling);
             let radius = BOUNDING_RADIUS * scale;
@@ -1175,6 +1313,8 @@ mod tests {
             speed: 3.0,
             scale: 1.0,
             food_count: 0,
+            clock_mode: ClockMode::Clock,
+            ..SimParams::default()
         };
         let mut w = World::new(41, ASPECT, p, Style::Tumbling);
         // The longest crossing (the far corner at depth 26, factor 0.8) is
@@ -1313,5 +1453,268 @@ mod tests {
         // Without the correction the sides would differ off the center.
         let corner = Vec3::new(10.0, 6.0, -15.0).scale(-1.0).normalized();
         assert!(!close(conjugate(level()).rotate(corner), want, 1e-2));
+    }
+
+    // --- LED displays and timers (plan 0010, T-06) -----------------------
+
+    fn timers(count: u32, mode: ClockMode) -> SimParams {
+        SimParams {
+            count,
+            food_count: 0,
+            clock_mode: mode,
+            ..SimParams::default()
+        }
+    }
+
+    /// Runs `n` fixed steps.
+    fn run_steps(w: &mut World, n: u32) {
+        for _ in 0..n {
+            w.advance(TIME_STEP);
+        }
+    }
+
+    fn leds(w: &World) -> Vec<Led> {
+        w.instances().iter().map(|i| i.led).collect()
+    }
+
+    /// A one-microwave world whose microwave is at the upper right of the
+    /// view at depth 20, flying at speed factor 1, with a timer of
+    /// `seconds`: it stays in the view for more than eight seconds.
+    fn timer_world(seconds: u32) -> World {
+        let mut f = flyer_at(Vec3::new(10.0, 5.0, -20.0), 1.0);
+        f.display = Display::Timer(seconds * STEPS_PER_SECOND);
+        let mut w = World::new(61, ASPECT, timers(1, ClockMode::Timer), Style::Tumbling);
+        w.flyers[0] = f;
+        w
+    }
+
+    #[test]
+    fn a_second_is_a_whole_number_of_steps() {
+        assert_eq!(STEPS_PER_SECOND, 120);
+        let second = TIME_STEP * STEPS_PER_SECOND;
+        assert!(second.abs_diff(Duration::from_secs(1)) < Duration::from_micros(1));
+    }
+
+    #[test]
+    fn timer_counts_down_once_a_second_of_simulation() {
+        let mut w = timer_world(5);
+        assert_eq!(leds(&w), [Led::Timer { seconds: 5 }]);
+        run_steps(&mut w, STEPS_PER_SECOND - 1);
+        assert_eq!(leds(&w), [Led::Timer { seconds: 5 }]);
+        run_steps(&mut w, 1);
+        assert_eq!(leds(&w), [Led::Timer { seconds: 4 }]);
+        run_steps(&mut w, 3 * STEPS_PER_SECOND);
+        assert_eq!(leds(&w), [Led::Timer { seconds: 1 }]);
+    }
+
+    #[test]
+    fn at_zero_end_is_shown_and_one_food_item_bursts_forward() {
+        let mut w = timer_world(3);
+        run_steps(&mut w, 3 * STEPS_PER_SECOND - 1);
+        assert_eq!(leds(&w), [Led::Timer { seconds: 1 }]);
+        assert_eq!(w.flyers.len(), 1);
+        run_steps(&mut w, 1);
+        let at_zero = w.flyers[0].position;
+        assert_eq!(leds(&w)[0], Led::End);
+        assert_eq!(w.flyers.len(), 2, "one food item bursts out");
+        let food = w.flyers[1];
+        assert!(matches!(food.kind, Kind::Food(_)));
+        assert!(food.temporary);
+        assert_eq!(food.display, Display::Off);
+        assert!(close(food.position, at_zero, EPS), "from the microwave");
+        assert_eq!(food.prev_position, food.position, "without a streak");
+        // Forward (the flight direction), a little faster.
+        let v = w.flyers[0].velocity;
+        assert!(close(food.velocity, v.scale(BURST_SPEED_FACTOR), EPS));
+        const { assert!(BURST_SPEED_FACTOR > 1.0 && BURST_SPEED_FACTOR <= 2.0) };
+        // Food has no LED display.
+        assert_eq!(w.instances()[1].led, Led::Off);
+        // End stays for about one second, with no other burst.
+        run_steps(&mut w, END_STEPS - 1);
+        assert_eq!(leds(&w)[0], Led::End);
+        assert_eq!(w.flyers.len(), 2);
+        run_steps(&mut w, 1);
+        let Led::Timer { seconds } = leds(&w)[0] else {
+            panic!("{:?}", leds(&w));
+        };
+        assert!(TIMER_SECONDS.contains(&seconds), "{seconds}");
+        assert_eq!(w.flyers.len(), 2);
+    }
+
+    #[test]
+    fn end_lasts_about_one_second() {
+        assert_eq!(END_STEPS, STEPS_PER_SECOND);
+    }
+
+    #[test]
+    fn burst_food_is_removed_when_it_leaves_the_view() {
+        let mut w = timer_world(3);
+        run_steps(&mut w, 3 * STEPS_PER_SECOND);
+        assert_eq!(w.flyers.len(), 2);
+        // Stop the microwave timer so that no other food bursts out.
+        w.flyers[0].display = Display::Clock;
+        w.flyers[0].velocity = Vec3::new(0.0, 0.0, 0.0);
+        let mut steps = 0;
+        while w.flyers.len() == 2 {
+            run_steps(&mut w, 1);
+            steps += 1;
+            assert!(steps < 30 * STEPS_PER_SECOND, "the food never left");
+        }
+        // It left through the left or the bottom and did not come back.
+        assert_eq!(kinds(&w), (1, 0));
+        run_steps(&mut w, 30 * STEPS_PER_SECOND);
+        assert_eq!(kinds(&w), (1, 0));
+    }
+
+    #[test]
+    fn burst_food_does_not_change_the_food_that_keeps_flying() {
+        let p = SimParams {
+            count: 10,
+            food_count: 5,
+            clock_mode: ClockMode::Timer,
+            ..SimParams::default()
+        };
+        let mut w = World::new(67, ASPECT, p, Style::Tumbling);
+        let mut burst = false;
+        for _ in 0..600 {
+            w.advance(Duration::from_millis(100));
+            let lasting = w.flyers.iter().filter(|f| !f.temporary).count();
+            let food = w
+                .flyers
+                .iter()
+                .filter(|f| !f.temporary && matches!(f.kind, Kind::Food(_)))
+                .count();
+            assert_eq!((lasting, food), (15, 5));
+            burst |= w.flyers.iter().any(|f| f.temporary);
+        }
+        assert!(burst, "some food burst out in a minute");
+    }
+
+    #[test]
+    fn burst_food_does_not_pile_up() {
+        // N-02: with the most microwaves, all timers, for ten minutes.
+        let mut w = World::new(71, ASPECT, timers(50, ClockMode::Timer), Style::Tumbling);
+        let mut most = 0;
+        for _ in 0..6000 {
+            w.advance(Duration::from_millis(100));
+            most = most.max(w.flyers.len());
+        }
+        // Each microwave bursts at most once every four seconds, and burst
+        // food crosses the view in well under twenty seconds.
+        assert!(most < 50 + 50 * 5, "{most}");
+        assert!(most > 50, "{most}");
+    }
+
+    #[test]
+    fn timer_mode_gives_every_microwave_a_timer_of_three_to_eight_seconds() {
+        let mut w = World::new(73, ASPECT, timers(500, ClockMode::Timer), Style::Tumbling);
+        let mut seen = [false; 9];
+        let mut check = |display: Display| {
+            let Display::Timer(steps) = display else {
+                panic!("{display:?}");
+            };
+            // Whole seconds.
+            assert_eq!(steps % STEPS_PER_SECOND, 0, "{steps}");
+            let seconds = steps / STEPS_PER_SECOND;
+            assert!(TIMER_SECONDS.contains(&seconds), "{seconds}");
+            seen[seconds as usize] = true;
+        };
+        for f in &w.flyers {
+            check(f.display);
+        }
+        // A microwave that appears again gets a new timer.
+        for _ in 0..500 {
+            check(w.respawn(false).display);
+        }
+        assert_eq!(
+            seen,
+            [false, false, false, true, true, true, true, true, true]
+        );
+    }
+
+    #[test]
+    fn clock_mode_shows_the_clock_on_every_microwave() {
+        let mut w = World::new(79, ASPECT, timers(50, ClockMode::Clock), Style::Tumbling);
+        for _ in 0..200 {
+            w.advance(Duration::from_millis(100));
+            assert!(leds(&w).iter().all(|l| *l == Led::Clock));
+            assert_eq!(w.flyers.len(), 50, "no burst without timers");
+        }
+    }
+
+    #[test]
+    fn mixed_mode_gives_half_of_the_microwaves_a_timer() {
+        let share = |w: &World| {
+            let microwaves = w.flyers.iter().filter(|f| f.kind == Kind::Microwave);
+            let (mut clocks, mut timers) = (0, 0);
+            for f in microwaves {
+                match f.display {
+                    Display::Clock => clocks += 1,
+                    Display::Timer(_) | Display::End(_) => timers += 1,
+                    Display::Off => panic!("a dark display"),
+                }
+            }
+            f64::from(timers) / f64::from(clocks + timers)
+        };
+        let mut w = World::new(83, ASPECT, timers(2000, ClockMode::Mixed), Style::Tumbling);
+        let at_start = share(&w);
+        assert!((0.47..0.53).contains(&at_start), "{at_start}");
+        // Drawn again each time a microwave appears.
+        for _ in 0..600 {
+            w.advance(Duration::from_millis(100));
+        }
+        let later = share(&w);
+        assert!((0.47..0.53).contains(&later), "{later}");
+    }
+
+    #[test]
+    fn mixed_is_drawn_again_when_a_microwave_appears() {
+        let mut w = World::new(89, ASPECT, timers(1, ClockMode::Mixed), Style::Tumbling);
+        let mut clocks = 0;
+        let mut timers = 0;
+        for _ in 0..400 {
+            w.flyers[0] = w.respawn(false);
+            match w.flyers[0].display {
+                Display::Clock => clocks += 1,
+                Display::Timer(_) => timers += 1,
+                other => panic!("{other:?}"),
+            }
+        }
+        assert!(clocks > 150 && timers > 150, "{clocks} {timers}");
+    }
+
+    #[test]
+    fn with_the_clock_off_every_display_is_dark_and_nothing_bursts() {
+        for mode in ClockMode::ALL {
+            let p = SimParams {
+                count: 30,
+                food_count: 3,
+                clock_enabled: false,
+                clock_mode: mode,
+                ..SimParams::default()
+            };
+            let mut w = World::new(97, ASPECT, p, Style::Tumbling);
+            for _ in 0..300 {
+                w.advance(Duration::from_millis(100));
+                assert!(leds(&w).iter().all(|l| *l == Led::Off), "{mode:?}");
+                assert_eq!(w.flyers.len(), 33, "{mode:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn food_has_no_display() {
+        let p = SimParams {
+            count: 5,
+            food_count: 20,
+            clock_mode: ClockMode::Timer,
+            ..SimParams::default()
+        };
+        let w = World::new(101, ASPECT, p, Style::Tumbling);
+        for i in w.instances() {
+            if matches!(i.kind, Kind::Food(_)) {
+                assert_eq!(i.led, Led::Off);
+            }
+        }
     }
 }

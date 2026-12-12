@@ -18,6 +18,7 @@ use flying_microwave_core::clock;
 use flying_microwave_core::config::Config;
 use flying_microwave_core::flight::World;
 use flying_microwave_core::pacing::{FramePacer, Pace};
+use flying_microwave_core::sky;
 use flying_microwave_core::standalone::{self as decide, Action, Cursor, Key, View};
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
@@ -340,11 +341,10 @@ impl StandaloneApp {
     }
 
     fn redraw(&mut self) {
-        let led = clock::led_mask(
-            Some(win::local_time()),
-            self.config.clock.format,
-            self.config.clock.enabled,
-        );
+        let local = Some(win::local_time());
+        let clock_mask =
+            clock::led_mask(local, self.config.clock.format, self.config.clock.enabled);
+        let background = sky::background_rgb(local, self.config.background.time_of_day);
         let (Some(window), Some(world), Some(gpu), Some(target)) = (
             self.window.as_ref(),
             self.world.as_mut(),
@@ -370,7 +370,7 @@ impl StandaloneApp {
             None => FramePacer::new(self.config.display.max_fps.value(), None).frame_period(),
         };
         let attempts = self.stats.attempted();
-        let frame = target.draw(gpu, &world.instances(), led, signal_wait);
+        let frame = target.draw(gpu, &world.instances(), clock_mask, background, signal_wait);
         if let Some(took) = target
             .timings()
             .acquire

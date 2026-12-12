@@ -22,6 +22,7 @@ use flying_microwave_core::exit_policy::{Decision, Event, ExitPolicy, Mode};
 use flying_microwave_core::flight::{Style, World};
 use flying_microwave_core::pacing::{FramePacer, Pace};
 use flying_microwave_core::sim::SimParams;
+use flying_microwave_core::sky;
 use windows_sys::Win32::Foundation::HWND;
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
@@ -62,6 +63,8 @@ struct PreviewApp {
     style: Style,
     /// The `[clock]` table of the settings.
     clock: config::Clock,
+    /// The `[background]` table of the settings.
+    background: config::Background,
     /// `display.max_fps`, until the window's monitor is known.
     max_fps: u32,
     pacer: Option<FramePacer>,
@@ -117,6 +120,7 @@ pub fn run(parent: u64) -> i32 {
         params: config.sim_params(),
         style: config.flight.style,
         clock: config.clock,
+        background: config.background,
         max_fps: config.display.max_fps.value(),
         pacer: None,
         gpu: None,
@@ -232,11 +236,9 @@ impl PreviewApp {
     }
 
     fn redraw(&mut self) {
-        let led = clock::led_mask(
-            Some(win::local_time()),
-            self.clock.format,
-            self.clock.enabled,
-        );
+        let local = Some(win::local_time());
+        let clock_mask = clock::led_mask(local, self.clock.format, self.clock.enabled);
+        let background = sky::background_rgb(local, self.background.time_of_day);
         let (Some(window), Some(world), Some(gpu), Some(target)) = (
             self.window.as_ref(),
             self.world.as_mut(),
@@ -262,7 +264,7 @@ impl PreviewApp {
             None => FramePacer::new(self.max_fps, None).frame_period(),
         };
         let attempts = self.stats.attempted();
-        let frame = target.draw(gpu, &world.instances(), led, signal_wait);
+        let frame = target.draw(gpu, &world.instances(), clock_mask, background, signal_wait);
         // Incident 0035, plan 0005, D-24 (6): counted by the app, which
         // outlives the surface target.
         if let Some(took) = target

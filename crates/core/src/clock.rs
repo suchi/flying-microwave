@@ -1,5 +1,6 @@
 //! The LED clock on the microwaves (plan 0005, F-06 and D-16): which
-//! segments of the seven-segment display are lit for a local time.
+//! segments of the seven-segment display are lit for a local time, and for
+//! the countdown timer and its `End` (plan 0010, F-03 and F-04).
 //!
 //! The renderer draws every segment unlit and lights the ones whose bit is
 //! set in the mask, so the display needs no new texture when the time
@@ -31,6 +32,38 @@ impl ClockFormat {
         [ClockFormat::H24, ClockFormat::H12]
             .into_iter()
             .find(|f| f.name() == name)
+    }
+}
+
+/// `clock.mode`: what the LED displays show (plan 0010, F-05 and E-1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ClockMode {
+    /// `"clock"`: every microwave shows the local time.
+    Clock,
+    /// `"timer"`: every microwave shows a countdown timer.
+    Timer,
+    /// `"mixed"`: each microwave shows the time or a timer, half and half,
+    /// drawn each time it appears.
+    #[default]
+    Mixed,
+}
+
+impl ClockMode {
+    /// Every choice, in the order the settings window lists them.
+    pub const ALL: [ClockMode; 3] = [ClockMode::Clock, ClockMode::Timer, ClockMode::Mixed];
+
+    /// The value in the settings file.
+    pub fn name(self) -> &'static str {
+        match self {
+            ClockMode::Clock => "clock",
+            ClockMode::Timer => "timer",
+            ClockMode::Mixed => "mixed",
+        }
+    }
+
+    /// The mode of a value in the settings file; values are exact.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.name() == name)
     }
 }
 
@@ -121,6 +154,67 @@ pub fn led_mask(time: Option<LocalTime>, format: ClockFormat, enabled: bool) -> 
     }
     mask
 }
+
+/// What the LED display of one microwave shows (plan 0010, F-03 to F-05).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Led {
+    /// Nothing is lit (`clock.enabled` is off, or a food item).
+    Off,
+    /// The local time ([`led_mask`]).
+    Clock,
+    /// The countdown timer with this many whole seconds left, rounded up.
+    Timer { seconds: u32 },
+    /// The timer reached zero: `End` is shown for a moment.
+    End,
+}
+
+impl Led {
+    /// The lit segments of this display, given the mask of the local time
+    /// (`clock`, from [`led_mask`]) that every clock shows.
+    pub fn mask(self, clock: u32) -> u32 {
+        match self {
+            Led::Off => 0,
+            Led::Clock => clock,
+            Led::Timer { seconds } => timer_mask(seconds),
+            Led::End => END_MASK,
+        }
+    }
+}
+
+/// Longest time the timer display holds: 99:59.
+const TIMER_MAX_SECONDS: u32 = 99 * 60 + 59;
+
+/// The lit segments for a timer with `seconds` left: minutes and seconds,
+/// `m:ss`, right-aligned like a microwave timer (`0:05`). The colon is lit
+/// all the time; more than 99:59 is shown as 99:59.
+pub fn timer_mask(seconds: u32) -> u32 {
+    let seconds = seconds.min(TIMER_MAX_SECONDS);
+    let (minutes, seconds) = (seconds / 60, seconds % 60);
+    let shown = [
+        // No leading zero for the minutes.
+        Some(minutes / 10).filter(|&d| d > 0),
+        Some(minutes % 10),
+        Some(seconds / 10),
+        Some(seconds % 10),
+    ];
+    let mut mask = 1 << COLON_BIT;
+    for (digit, value) in (0..).zip(shown) {
+        if let Some(v) = value {
+            mask |= u32::from(DIGIT_SEGMENTS[v as usize]) << segment_bit(digit, 0);
+        }
+    }
+    mask
+}
+
+/// Segments of the letters of `End`: E (a d e f g), n (c e g) and
+/// d (b c d e g).
+const END_LETTERS: [u8; 3] = [0b111_1001, 0b101_0100, 0b101_1110];
+
+/// The lit segments of `End`, shown when a timer reaches zero: on the three
+/// right digits, where the timer shows its numbers, without the colon.
+pub const END_MASK: u32 = (END_LETTERS[0] as u32) << segment_bit(1, 0)
+    | (END_LETTERS[1] as u32) << segment_bit(2, 0)
+    | (END_LETTERS[2] as u32) << segment_bit(3, 0);
 
 #[cfg(test)]
 mod tests {
@@ -224,5 +318,61 @@ mod tests {
         assert_eq!(ClockFormat::from_name("12h"), Some(ClockFormat::H12));
         assert_eq!(ClockFormat::from_name("12H"), None);
         assert_eq!(ClockFormat::default(), ClockFormat::H24);
+    }
+
+    #[test]
+    fn timer_shows_minutes_and_seconds_with_a_steady_colon() {
+        let m = timer_mask(5);
+        assert_eq!(digits(m), [None, Some(0), Some(0), Some(5)]);
+        assert_ne!(m & (1 << COLON_BIT), 0, "the colon is steady");
+        assert_eq!(m & (1 << PM_BIT), 0);
+        assert_eq!(digits(timer_mask(8)), [None, Some(0), Some(0), Some(8)]);
+        assert_eq!(digits(timer_mask(0)), [None, Some(0), Some(0), Some(0)]);
+        assert_eq!(digits(timer_mask(75)), [None, Some(1), Some(1), Some(5)]);
+        assert_eq!(
+            digits(timer_mask(600)),
+            [Some(1), Some(0), Some(0), Some(0)]
+        );
+        // More than the display holds shows 99:59.
+        assert_eq!(timer_mask(100 * 60), timer_mask(99 * 60 + 59));
+    }
+
+    #[test]
+    fn end_lights_e_n_d_on_the_right_without_the_colon() {
+        let segments = |digit| (END_MASK >> segment_bit(digit, 0)) & 0x7f;
+        assert_eq!(segments(0), 0);
+        // E: a d e f g; n: c e g; d: b c d e g.
+        assert_eq!(segments(1), 0b111_1001);
+        assert_eq!(segments(2), 0b101_0100);
+        assert_eq!(segments(3), 0b101_1110);
+        assert_eq!(END_MASK & (1 << COLON_BIT), 0);
+        assert_eq!(END_MASK & (1 << PM_BIT), 0);
+        // Not mistaken for a number.
+        for digit in 1..4 {
+            assert!(!DIGIT_SEGMENTS.contains(&(segments(digit) as u8)));
+        }
+    }
+
+    #[test]
+    fn each_display_lights_its_own_segments() {
+        let clock = led_mask(at(10, 30, 0), ClockFormat::H24, true);
+        assert_eq!(Led::Off.mask(clock), 0);
+        assert_eq!(Led::Clock.mask(clock), clock);
+        assert_eq!(Led::Timer { seconds: 3 }.mask(clock), timer_mask(3));
+        assert_eq!(Led::End.mask(clock), END_MASK);
+        // A clock that is off or unknown does not change the timer.
+        assert_eq!(Led::Timer { seconds: 3 }.mask(0), timer_mask(3));
+    }
+
+    #[test]
+    fn mode_names_are_exact_and_mixed_is_the_default() {
+        assert_eq!(ClockMode::from_name("clock"), Some(ClockMode::Clock));
+        assert_eq!(ClockMode::from_name("timer"), Some(ClockMode::Timer));
+        assert_eq!(ClockMode::from_name("mixed"), Some(ClockMode::Mixed));
+        assert_eq!(ClockMode::from_name("Mixed"), None);
+        assert_eq!(ClockMode::default(), ClockMode::Mixed);
+        for mode in ClockMode::ALL {
+            assert_eq!(ClockMode::from_name(mode.name()), Some(mode));
+        }
     }
 }

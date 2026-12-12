@@ -18,9 +18,6 @@ use flying_microwave_core::flight::{FlyerInstance, Food, Kind};
 use flying_microwave_core::sim::BODY_COLORS;
 use flying_microwave_core::space::{Mat4, Quat, Vec3};
 
-/// Background color (8-bit RGB). Dark, as guideline G-5 asks.
-pub const BACKGROUND_RGB: [u8; 3] = [6, 8, 18];
-
 /// The body sheets, in the order of [`FlyerInstance::color`].
 pub const BODY_SVGS: [&str; BODY_COLORS as usize] = [
     include_str!("../../../assets/sprites/microwave-body-silver.svg"),
@@ -989,17 +986,24 @@ pub fn matrices(flyer: &FlyerInstance) -> [Mat4; 3] {
     [body, door, turntable]
 }
 
-/// Bytes of the model matrices of one flyer in the instance buffer.
-pub const INSTANCE_BYTES: u64 = 3 * 64;
+/// Bytes of one flyer in the instance buffer: three instances (the body,
+/// the door and the turntable), each a model matrix and the LED mask.
+pub const INSTANCE_BYTES: u64 = 3 * (64 + 4);
 
-/// Appends the model matrices of `flyer`, column by column.
-pub fn write_instance(flyer: &FlyerInstance, out: &mut Vec<u8>) {
+/// Appends the model matrices of `flyer`, column by column, each followed
+/// by the lit segments of its LED display (plan 0010, T-06). `clock` is the
+/// mask of the local time (`core::clock::led_mask`), shown by the
+/// microwaves whose display is the clock. Only the LED window of the body
+/// uses the mask; the door and the turntable carry it to keep one layout.
+pub fn write_instance(flyer: &FlyerInstance, clock: u32, out: &mut Vec<u8>) {
+    let led = flyer.led.mask(clock);
     for m in matrices(flyer) {
         for column in m.0 {
             for v in column {
                 out.extend_from_slice(&v.to_ne_bytes());
             }
         }
+        out.extend_from_slice(&led.to_ne_bytes());
     }
 }
 
@@ -1017,6 +1021,7 @@ pub fn glass_order(flyers: &[FlyerInstance]) -> Vec<usize> {
 
 #[cfg(test)]
 mod tests {
+    use flying_microwave_core::clock::Led;
     use flying_microwave_core::flight::{BODY_SIZE, BOUNDING_RADIUS, Food, Kind, door_angle};
 
     use super::*;
@@ -1042,6 +1047,7 @@ mod tests {
             turntable_phase: 0.0,
             color: 0,
             kind: Kind::Microwave,
+            led: Led::Off,
         }
     }
 
@@ -1412,20 +1418,70 @@ mod tests {
         assert!((light_dir().length() - 1.0).abs() < 1e-6);
     }
 
-    #[test]
-    fn instance_is_three_matrices_column_by_column() {
-        let mut f = flyer(0.5);
-        f.position = Vec3::new(1.0, 2.0, -12.0);
+    /// The words of one written instance.
+    fn instance_words(f: &FlyerInstance, clock: u32) -> Vec<[u8; 4]> {
         let mut bytes = Vec::new();
-        write_instance(&f, &mut bytes);
+        write_instance(f, clock, &mut bytes);
         assert_eq!(bytes.len() as u64, INSTANCE_BYTES);
         let (chunks, rest) = bytes.as_chunks::<4>();
         assert!(rest.is_empty());
-        let floats: Vec<f32> = chunks.iter().map(|&b| f32::from_ne_bytes(b)).collect();
+        chunks.to_vec()
+    }
+
+    #[test]
+    fn instance_is_three_matrices_column_by_column_each_with_the_led() {
+        let mut f = flyer(0.5);
+        f.position = Vec3::new(1.0, 2.0, -12.0);
+        let words = instance_words(&f, 0);
+        // Each of the three instances is a matrix (16 floats) and the LED
+        // mask (one u32).
+        assert_eq!(INSTANCE_BYTES, 3 * (16 + 1) * 4);
+        let floats = |at: usize| -> Vec<f32> {
+            words[at..at + 4]
+                .iter()
+                .map(|&b| f32::from_ne_bytes(b))
+                .collect()
+        };
         // The translation of the body matrix is its fourth column.
-        assert_eq!(floats[12..16], [1.0, 2.0, -12.0, 1.0]);
-        let [_, door, _] = matrices(&f);
-        assert_eq!(floats[16..20], door.0[0]);
+        assert_eq!(floats(12), [1.0, 2.0, -12.0, 1.0]);
+        let [_, door, turntable] = matrices(&f);
+        assert_eq!(floats(17), door.0[0]);
+        assert_eq!(floats(34), turntable.0[0]);
+    }
+
+    #[test]
+    fn each_microwave_lights_its_own_led() {
+        let clock = clock::led_mask(
+            Some(clock::LocalTime {
+                hour: 10,
+                minute: 30,
+                second: 0,
+            }),
+            clock::ClockFormat::H24,
+            true,
+        );
+        let mask = |led: Led| {
+            let mut f = flyer(0.0);
+            f.led = led;
+            let words = instance_words(&f, clock);
+            let masks: Vec<u32> = [16, 33, 50]
+                .map(|at| u32::from_ne_bytes(words[at]))
+                .to_vec();
+            assert!(masks.iter().all(|&m| m == masks[0]), "{masks:?}");
+            masks[0]
+        };
+        assert_eq!(mask(Led::Off), 0);
+        assert_eq!(mask(Led::Clock), clock);
+        assert_eq!(mask(Led::Timer { seconds: 5 }), clock::timer_mask(5));
+        assert_eq!(mask(Led::End), clock::END_MASK);
+    }
+
+    #[test]
+    fn the_shader_takes_the_led_from_the_instance() {
+        let shader = include_str!("mesh.wgsl");
+        assert!(shader.contains("@location(9) led_mask: u32,"));
+        assert!(shader.contains("in.led_mask >> bit"));
+        assert!(!shader.contains("globals.led."), "no LED mask for all");
     }
 
     #[test]

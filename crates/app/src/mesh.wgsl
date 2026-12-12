@@ -9,7 +9,8 @@
 // - solid (body, cavity, turntable, LED): their images are opaque to the
 //   edges, so the texel alpha is not tested; nothing is discarded, which
 //   keeps edges whole and lets the early depth test work. On the LED window
-//   the shader lights the segments of the clock mask.
+//   the shader lights the segments of the mask of each microwave (the clock,
+//   its timer or End).
 // - cutout (door): keeps only fully opaque texels and writes depth.
 // - glass (door): keeps only translucent texels (the window), blends them
 //   and does not write depth.
@@ -25,8 +26,6 @@ struct Globals {
     light_dir: vec4<f32>,
     // x: ambient, y: diffuse.
     params: vec4<f32>,
-    // x: the lit segments of the LED clock (core::clock::led_mask).
-    led: vec4<u32>,
     // The cell of the LED image in the atlas: u0, v0, u1, v1.
     led_uv: vec4<f32>,
     // xy: size of the LED image in its own units.
@@ -36,7 +35,7 @@ struct Globals {
     // Each LED segment: left, top, width and height on the LED image
     // (crates/app/src/model.rs, led_segments).
     led_rects: array<vec4<f32>, LED_SEGMENTS>,
-    // The bit of each segment in `led.x`, four to a vector.
+    // The bit of each segment in the LED mask, four to a vector.
     led_bits: array<vec4<u32>, LED_BIT_VECTORS>,
 }
 
@@ -55,6 +54,9 @@ struct VertexInput {
     @location(7) model3: vec4<f32>,
     // 1 on the LED window, 0 elsewhere.
     @location(8) led: u32,
+    // The lit segments of the LED of this microwave (per instance;
+    // crates/app/src/model.rs, write_instance).
+    @location(9) led_mask: u32,
 }
 
 struct VertexOutput {
@@ -63,6 +65,7 @@ struct VertexOutput {
     @location(1) uv: vec2<f32>,
     @location(2) emissive: f32,
     @location(3) @interpolate(flat) led: u32,
+    @location(4) @interpolate(flat) led_mask: u32,
 }
 
 @vertex
@@ -77,6 +80,7 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     out.uv = in.uv;
     out.emissive = in.emissive;
     out.led = in.led;
+    out.led_mask = in.led_mask;
     return out;
 }
 
@@ -118,7 +122,7 @@ fn fs_solid(in: VertexOutput) -> @location(0) vec4<f32> {
     var lit = 0.0;
     for (var i = 0u; i < LED_SEGMENTS; i++) {
         let bit = globals.led_bits[i / 4u][i % 4u];
-        if (((globals.led.x >> bit) & 1u) == 1u) {
+        if (((in.led_mask >> bit) & 1u) == 1u) {
             lit = max(lit, coverage(p, px, globals.led_rects[i]));
         }
     }
