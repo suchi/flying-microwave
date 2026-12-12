@@ -23,10 +23,10 @@ UIラベルはAGENTS.mdの言語ルールに従い英語とする。
 | `clock.format` | Clock format | Display | 選択 | 24h / 12h | 24h | v0.3.0 | 時刻の表示形式 |
 | `clock.mode` | LED display | Display | 選択 | clock / timer / mixed | mixed | v0.5.0 | LED表示に出すもの。clockは時刻。timerはタイマーで、電子レンジが現れるたびに3秒から8秒の初期値を決め、シミュレーションの時間で1秒ごとに減らす(`0:05`の形)。0になると`End`を約1秒出し、その電子レンジから食べ物を1つ、前方へ少し速く飛び出させ(画面の外で消える)、新しい初期値で数え直す。mixedは、電子レンジが現れるたびに50%でclockかtimerを決める。`clock.enabled`がfalseのときは使わない([計画0010](../plans/0010-v0.5.0-time-of-day-and-timer.md)のF-03からF-05、E-1、E-2) |
 | `background.time_of_day` | Time-of-day background | Display | 真偽 | - | true | v0.5.0 | 背景の色を、ローカル時刻に応じて、夜、夜明け、昼、夕方、夜とゆっくり変える。どの時刻も暗い色に留める(ビジュアルデザイン方針のG-3、G-5)。falseは、終日、夜の色(`#060812`。v0.4.0までの背景)。色は`core::sky`が決める([計画0010](../plans/0010-v0.5.0-time-of-day-and-timer.md)のF-01、F-02、E-1) |
-| `theme.seasonal` | Seasonal themes | Extras | 真偽 | - | true | v0.4.0 | 季節・記念日のテーマを有効にする |
-| `extras.surprises` | Surprises | Extras | 真偽 | - | true | v0.5.0 | まれに起こる隠し要素を有効にする |
+| `theme.seasonal` | Seasonal themes | Extras | 真偽 | - | true | 未定 | 季節・記念日のテーマを有効にする |
+| `extras.surprises` | Surprises | Extras | 真偽 | - | true | 未定 | まれに起こる隠し要素を有効にする |
 
-タブの導入時期: Flight・Display・AboutはPhase 2(v0.2.0)、ExtrasはPhase 4(v0.4.0)で追加する。
+タブの導入時期: Flight・Display・AboutはPhase 2(v0.2.0)、Extrasは、そのタブの項目(季節のテーマ、隠し要素)を入れる版で追加する(版は未定。時間帯で変わる背景とLEDの表示はDisplayのタブに置いた。[計画0010](../plans/0010-v0.5.0-time-of-day-and-timer.md))。
 
 候補として保留する項目(必要性を確認してから追加する):
 
