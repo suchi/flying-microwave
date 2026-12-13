@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main class="sky">
+<header class="sky">
   <nav class="bar">
     <a href="en/" hreflang="en" lang="en">English</a>
     <a class="gh" href="https://github.com/suchi/flying-microwave" aria-label="GitHub" title="GitHub">
@@ -35,18 +35,145 @@
     <a class="dl" href="https://github.com/suchi/flying-microwave/releases/latest">ダウンロード</a>
     <p class="req">Windows 11(x64)・無料</p>
   </div>
+</header>
+<main>
+  <section class="features">
+    <h2><span class="label" lang="en">Features</span>特徴</h2>
+    <div class="showcase">
+      <div class="duo" aria-hidden="true">
+        <div class="screen s1">
+          <div class="lane">
+            <img class="m m1" src="img/microwave-mint.svg" alt="">
+            <img class="m m2" src="img/microwave-graphite.svg" alt="">
+          </div>
+        </div>
+        <div class="screen s2">
+          <div class="lane">
+            <img class="m m1" src="img/microwave-mint.svg" alt="">
+            <img class="m m2" src="img/microwave-graphite.svg" alt="">
+          </div>
+        </div>
+      </div>
+      <ul class="points">
+        <li>
+          <h3>3Dで回転し、ドアを開け閉めしながら飛ぶ</h3>
+          <p>庫内ではターンテーブルが回ります。遠くのものほど小さく、ゆっくり見えます。</p>
+        </li>
+        <li>
+          <h3>複数のモニターをまたいで飛ぶ</h3>
+          <p>すべてのモニターを1つの空間にし、モニターからモニターへ飛び移ります。</p>
+        </li>
+        <li>
+          <h3>LEDに現在の時刻を表示</h3>
+          <p>24時間と12時間の表示を選べます。</p>
+        </li>
+        <li>
+          <h3>食べ物も一緒に飛ぶ</h3>
+          <p>弁当、ポップコーンの袋、マグカップ、肉まん。</p>
+        </li>
+        <li>
+          <h3>ネットワークを使いません</h3>
+          <p>データの収集や送信もしません。</p>
+        </li>
+      </ul>
+    </div>
+  </section>
+  <section class="settings">
+    <h2><span class="label" lang="en">Settings</span>設定</h2>
+    <p class="lead">スクリーンセーバーの設定で[設定]を選ぶと開きます。アプリでは S キーで開きます。Monitors、One space、Mouse sensitivity は、アプリでは使いません。</p>
+    <div class="panels">
+      <div class="panel">
+        <p class="tab" lang="en">Flight</p>
+        <dl>
+          <div class="opt">
+            <dt lang="en">Number of microwaves</dt>
+            <dd class="val">1–50</dd>
+            <dd>同時に飛ぶ電子レンジの数</dd>
+          </div>
+          <div class="opt">
+            <dt lang="en">Number of food items</dt>
+            <dd class="val">0–30</dd>
+            <dd>一緒に飛ぶ食べ物の数</dd>
+          </div>
+          <div class="opt">
+            <dt lang="en">Speed</dt>
+            <dd class="val">0.25×–3.00×</dd>
+            <dd>飛ぶ速さ</dd>
+          </div>
+          <div class="opt">
+            <dt lang="en">Size</dt>
+            <dd class="val">0.50×–2.00×</dd>
+            <dd>大きさ</dd>
+          </div>
+          <div class="opt">
+            <dt lang="en">Flight style</dt>
+            <dd class="val" lang="en">Tumbling · Level</dd>
+            <dd>Tumbling では、それぞれ違う向きで回転しながら飛びます。Level では、食べ物も含めてすべて同じ向きで飛びます。</dd>
+          </div>
+        </dl>
+      </div>
+      <div class="panel">
+        <p class="tab" lang="en">Display</p>
+        <dl>
+          <div class="opt">
+            <dt lang="en">Frame rate limit</dt>
+            <dd class="val" lang="en">Match monitor · 30 · 60 · 120 fps</dd>
+            <dd>描画のフレームレートの上限</dd>
+          </div>
+          <div class="opt">
+            <dt lang="en">Monitors</dt>
+            <dd class="val" lang="en">All monitors · Primary only</dd>
+            <dd>表示するモニター。Primary only では、ほかのモニターを黒で覆います。</dd>
+          </div>
+          <div class="opt">
+            <dt lang="en">One space</dt>
+            <dd class="val">オン・オフ</dd>
+            <dd>すべてのモニターを1つの空間にし、モニターをまたいで飛びます(All monitors のとき)。</dd>
+          </div>
+          <div class="opt">
+            <dt lang="en">Mouse sensitivity</dt>
+            <dd class="val" lang="en">Low · Medium · High</dd>
+            <dd>スクリーンセーバーを終わらせるのに必要なマウスの移動の量</dd>
+          </div>
+          <div class="opt">
+            <dt lang="en">Show clock on display</dt>
+            <dd class="val">オン・オフ</dd>
+            <dd>電子レンジのLEDに現在の時刻を表示</dd>
+          </div>
+          <div class="opt">
+            <dt lang="en">Clock format</dt>
+            <dd class="val" lang="en">24-hour · 12-hour</dd>
+            <dd>12-hour では、午後は左下の点が光ります。</dd>
+          </div>
+        </dl>
+      </div>
+    </div>
+  </section>
+  <section class="get">
+    <h2><span class="label" lang="en">Download</span>入手</h2>
+    <div class="ways">
+      <div class="way">
+        <h3>スクリーンセーバーとして</h3>
+        <ol>
+          <li>zipファイルを、残しておくフォルダーに展開します。</li>
+          <li><code>FlyingMicrowave.scr</code>を右クリックして[インストール]を選びます。</li>
+        </ol>
+      </div>
+      <div class="way">
+        <h3>アプリとして</h3>
+        <p>zipの<code>FlyingMicrowave.exe</code>をダブルクリックすると、インストールせずにアプリとして動きます。</p>
+      </div>
+    </div>
+    <div class="cta">
+      <a class="dl" href="https://github.com/suchi/flying-microwave/releases/latest">ダウンロード</a>
+      <p class="req">Windows 11(x64)・無料</p>
+    </div>
+    <p class="note">詳しい手順は、zipに同梱のREADMEにあります。コード署名がないため、WindowsのSmartScreenが警告を表示することがあります。</p>
+  </section>
 </main>
 <footer>
-  <ul>
-    <li>3Dで回転し、ドアを開け閉めしながら飛ぶ</li>
-    <li>電子レンジの数・速さ・大きさを設定</li>
-    <li>LEDに現在の時刻を表示</li>
-    <li>食べ物も一緒に飛ぶ</li>
-    <li>複数のモニターに表示</li>
-    <li>ネットワークを使いません</li>
-  </ul>
-  <p>インストール: 残しておくフォルダーにzipファイルを展開し、<code>FlyingMicrowave.scr</code>を右クリックして[インストール]を選びます。詳しい手順は、zipに同梱のREADMEにあります。</p>
-  <p>コード署名がないため、WindowsのSmartScreenが警告を表示することがあります。</p>
+  <p class="mark">Flying Microwave</p>
+  <p>ネットワークを使わず、データの収集や送信もしません。</p>
   <p>MITライセンスで公開し、現状のまま提供します。</p>
 </footer>
 </body>
