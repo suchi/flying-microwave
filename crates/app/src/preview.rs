@@ -16,13 +16,13 @@ use std::num::NonZeroIsize;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use flying_microwave_core::clock;
 use flying_microwave_core::config;
 use flying_microwave_core::exit_policy::{Decision, Event, ExitPolicy, Mode};
 use flying_microwave_core::flight::{Style, World};
 use flying_microwave_core::pacing::{FramePacer, Pace};
 use flying_microwave_core::sim::SimParams;
 use flying_microwave_core::sky;
+use flying_microwave_core::theme;
 use windows_sys::Win32::Foundation::HWND;
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
@@ -65,6 +65,8 @@ struct PreviewApp {
     clock: config::Clock,
     /// The `[background]` table of the settings.
     background: config::Background,
+    /// The `[theme]` table of the settings.
+    theme: config::Theme,
     /// `display.max_fps`, until the window's monitor is known.
     max_fps: u32,
     pacer: Option<FramePacer>,
@@ -121,6 +123,7 @@ pub fn run(parent: u64) -> i32 {
         style: config.flight.style,
         clock: config.clock,
         background: config.background,
+        theme: config.theme,
         max_fps: config.display.max_fps.value(),
         pacer: None,
         gpu: None,
@@ -236,8 +239,15 @@ impl PreviewApp {
     }
 
     fn redraw(&mut self) {
-        let local = Some(win::local_time());
-        let clock_mask = clock::led_mask(local, self.clock.format, self.clock.enabled);
+        let (time, date) = win::local_now();
+        let local = Some(time);
+        let clock_mask = theme::clock_mask(
+            local,
+            Some(date),
+            self.clock.format,
+            self.clock.enabled,
+            self.theme.seasonal,
+        );
         let background = sky::background_rgb(local, self.background.time_of_day);
         let (Some(window), Some(world), Some(gpu), Some(target)) = (
             self.window.as_ref(),

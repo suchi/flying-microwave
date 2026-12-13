@@ -42,6 +42,22 @@ pub struct Config {
     pub clock: Clock,
     /// The `[background]` table (from v0.5.0).
     pub background: Background,
+    /// The `[theme]` table (from v0.5.0).
+    pub theme: Theme,
+}
+
+/// The `[theme]` table: seasonal themes (plan 0011, F-03).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Theme {
+    /// `theme.seasonal`: the themes of some days (`core::theme`); off, every
+    /// day looks the same.
+    pub seasonal: bool,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Self { seasonal: true }
+    }
 }
 
 /// The `[background]` table: the color behind the flyers (plan 0010, F-01).
@@ -330,6 +346,7 @@ impl Loaded {
         let input = reader.table(&table, "input");
         let clock = reader.table(&table, "clock");
         let background = reader.table(&table, "background");
+        let theme = reader.table(&table, "theme");
         let defaults = Config::default();
         let config = Config {
             flight: Flight {
@@ -403,6 +420,14 @@ impl Loaded {
                     "background.time_of_day",
                     Value::as_bool,
                     defaults.background.time_of_day,
+                ),
+            },
+            theme: Theme {
+                seasonal: reader.choice(
+                    theme,
+                    "theme.seasonal",
+                    Value::as_bool,
+                    defaults.theme.seasonal,
                 ),
             },
         };
@@ -536,6 +561,12 @@ struct FileV1 {
     input: InputV1,
     clock: ClockV1,
     background: BackgroundV1,
+    theme: ThemeV1,
+}
+
+#[derive(Serialize)]
+struct ThemeV1 {
+    seasonal: bool,
 }
 
 #[derive(Serialize)]
@@ -602,6 +633,9 @@ pub fn to_toml(config: &Config) -> String {
         background: BackgroundV1 {
             time_of_day: config.background.time_of_day,
         },
+        theme: ThemeV1 {
+            seasonal: config.theme.seasonal,
+        },
     };
     // Why the fallback: serializing plain numbers and strings does not fail,
     // and an empty file would still read back as the defaults.
@@ -642,6 +676,7 @@ mod tests {
         assert_eq!(c.clock.format, ClockFormat::H24);
         assert_eq!(c.clock.mode, ClockMode::Mixed);
         assert!(c.background.time_of_day);
+        assert!(c.theme.seasonal);
     }
 
     // Row: the file does not exist.
@@ -723,7 +758,8 @@ mod tests {
              [display]\nmax_fps = 0\nmonitors = \"primary\"\none_space = false\n\
              [input]\nexit_sensitivity = \"high\"\n\
              [clock]\nenabled = false\nformat = \"12h\"\nmode = \"timer\"\n\
-             [background]\ntime_of_day = false\n",
+             [background]\ntime_of_day = false\n\
+             [theme]\nseasonal = false\n",
         );
         assert_eq!(
             c,
@@ -749,6 +785,7 @@ mod tests {
                     mode: ClockMode::Timer,
                 },
                 background: Background { time_of_day: false },
+                theme: Theme { seasonal: false },
             }
         );
     }
@@ -972,6 +1009,26 @@ mod tests {
     }
 
     #[test]
+    fn theme_settings_are_read_and_fall_back() {
+        assert!(!config("[theme]\nseasonal = false").theme.seasonal);
+        assert!(config("[theme]\nseasonal = true").theme.seasonal);
+        for text in [
+            "[theme]\nseasonal = \"false\"",
+            "[theme]\nseasonal = 0",
+            "theme = false",
+        ] {
+            let loaded = load(text);
+            assert_eq!(loaded.config.theme, Theme::default(), "{text}");
+            assert!(!loaded.notes.is_empty(), "{text}");
+        }
+        // A file of v0.5.0-alpha.1 has no [theme]: the default, without a
+        // note.
+        let loaded = load("schema_version = 4\n[background]\ntime_of_day = false");
+        assert_eq!(loaded.config.theme, Theme::default());
+        assert!(loaded.notes.is_empty(), "{:?}", loaded.notes);
+    }
+
+    #[test]
     fn other_type_mismatches_fall_back() {
         assert_eq!(flight("[flight]\ncount = \"12\"").count, 12);
         assert_eq!(flight("[flight]\ncount = \"3\"").count, 12);
@@ -1021,7 +1078,7 @@ mod tests {
     #[test]
     fn unknown_keys_are_ignored() {
         let loaded = load(
-            "theme = \"night\"\n\
+            "palette = \"night\"\n\
              [flight]\ncount = 5\nfood_count = 4\n\
              [clock]\nenabled = true\n",
         );
@@ -1095,7 +1152,10 @@ mod tests {
              mode = \"mixed\"\n\
              \n\
              [background]\n\
-             time_of_day = true\n"
+             time_of_day = true\n\
+             \n\
+             [theme]\n\
+             seasonal = true\n"
         );
     }
 
@@ -1123,6 +1183,7 @@ mod tests {
                 mode: ClockMode::Clock,
             },
             background: Background { time_of_day: false },
+            theme: Theme { seasonal: false },
         };
         let loaded = load(&to_toml(&c));
         assert_eq!(loaded.config, c);

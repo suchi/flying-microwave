@@ -38,6 +38,7 @@
 | [0008](plans/0008-agents-md-reorganization.md) | AGENTS.mdを原則だけにし、手順を文書へ移す | 完了 |
 | [0009](plans/0009-v0.4.0-standalone-and-one-space.md) | v0.4.0 単独アプリと、複数の画面を1つの空間にする機能 | 合意済み |
 | [0010](plans/0010-v0.5.0-time-of-day-and-timer.md) | v0.5.0 時間帯で変わる背景と、タイマーのカウントダウン | 合意済み |
+| [0011](plans/0011-seasonal-themes.md) | 季節のテーマ(最初は新年) | 合意済み |
 
 ## 調査
 
