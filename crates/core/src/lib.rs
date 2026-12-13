@@ -17,3 +17,4 @@ pub mod sky;
 pub mod space;
 pub mod span;
 pub mod standalone;
+pub mod theme;

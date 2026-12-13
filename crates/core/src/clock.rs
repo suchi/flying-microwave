@@ -78,6 +78,17 @@ pub struct LocalTime {
     pub second: u8,
 }
 
+/// A local calendar date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalDate {
+    /// The year, such as 2027.
+    pub year: u16,
+    /// 1 to 12.
+    pub month: u8,
+    /// 1 to 31.
+    pub day: u8,
+}
+
 /// Number of digits on the display.
 pub const DIGITS: u32 = 4;
 /// Segments of one digit: a (top), b (upper right), c (lower right),
@@ -151,6 +162,21 @@ pub fn led_mask(time: Option<LocalTime>, format: ClockFormat, enabled: bool) -> 
     }
     if pm {
         mask |= 1 << PM_BIT;
+    }
+    mask
+}
+
+/// The lit segments for the year `year` on the four digits (plan 0011,
+/// F-02), without the colon or the PM dot, or nothing lit when the year does
+/// not have four digits (1000 to 9999).
+pub fn year_mask(year: u16) -> u32 {
+    if !(1000..=9999).contains(&year) {
+        return 0;
+    }
+    let shown = [year / 1000, year / 100 % 10, year / 10 % 10, year % 10];
+    let mut mask = 0;
+    for (digit, value) in (0..).zip(shown) {
+        mask |= u32::from(DIGIT_SEGMENTS[usize::from(value)]) << segment_bit(digit, 0);
     }
     mask
 }
@@ -351,6 +377,30 @@ mod tests {
         for digit in 1..4 {
             assert!(!DIGIT_SEGMENTS.contains(&(segments(digit) as u8)));
         }
+    }
+
+    #[test]
+    fn year_shows_four_digits_without_colon_or_pm() {
+        let m = year_mask(2027);
+        assert_eq!(digits(m), [Some(2), Some(0), Some(2), Some(7)]);
+        assert_eq!(m & (1 << COLON_BIT), 0);
+        assert_eq!(m & (1 << PM_BIT), 0);
+        assert_eq!(
+            digits(year_mask(1000)),
+            [Some(1), Some(0), Some(0), Some(0)]
+        );
+        assert_eq!(
+            digits(year_mask(9999)),
+            [Some(9), Some(9), Some(9), Some(9)]
+        );
+    }
+
+    #[test]
+    fn years_without_four_digits_light_nothing() {
+        assert_eq!(year_mask(0), 0);
+        assert_eq!(year_mask(999), 0);
+        assert_eq!(year_mask(10000), 0);
+        assert_eq!(year_mask(u16::MAX), 0);
     }
 
     #[test]
