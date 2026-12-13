@@ -36,8 +36,9 @@ LATEST = REPO + "/releases/latest"
 PAGES = {"ja": pathlib.Path("index.html"), "en": pathlib.Path("en") / "index.html"}
 FILE_TYPES = {".html", ".css", ".svg"}
 TAGS = {
-    "html", "head", "meta", "title", "link", "body", "main", "nav", "div",
-    "h1", "p", "a", "img", "footer", "ul", "li", "code", "svg", "path",
+    "html", "head", "meta", "title", "link", "body", "header", "main", "nav", "div",
+    "section", "h1", "h2", "h3", "p", "a", "img", "footer", "ul", "ol", "li", "dl", "dt", "dd",
+    "span", "code", "svg", "path",
 }
 ATTRS = {
     "lang", "charset", "name", "content", "rel", "href", "hreflang", "type",
@@ -71,7 +72,10 @@ SITE_FOOD_FACES = {
 REDUCED = "@media (prefers-reduced-motion: reduce)"
 DISPLAY_RULES = {
     ((".bar",), "flex"), ((".bar a",), "block"), ((".bar svg",), "block"), ((".hero",), "grid"),
-    ((".dl",), "inline-block"), (("footer ul",), "flex"), ((REDUCED, ".food"), "none"),
+    ((".dl",), "inline-block"), ((REDUCED, ".food"), "none"),
+    # The layout of the sections below the sky.
+    (("h2 > span.label",), "block"), ((".showcase",), "grid"), ((".duo",), "grid"),
+    ((".points li",), "grid"), ((".panels",), "grid"), ((".opt",), "grid"), ((".ways",), "grid"),
 }
 
 

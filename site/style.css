@@ -1,13 +1,18 @@
-/* Landing page of Flying Microwave (plan 0006). Visual first, little text
-   (D-5). Nothing is loaded from other sites and no script runs (N-02). */
+/* Landing page of Flying Microwave (plan 0006). Visual first: the night
+   sky with the flock, then the features, the settings and the download.
+   Nothing is loaded from other sites and no script runs (N-02). */
 
 :root {
   color-scheme: dark;
   --ink: #f4f6fb;
-  --muted: #8a93ad;
+  --soft: #c3cbe0;
+  --muted: #8f98b2;
   --glow: #f2a541;
+  --led: #ffc277;
   --sky-top: #060812;
   --sky-bottom: #141a3a;
+  --line: rgba(160, 175, 220, 0.16);
+  --panel: rgba(22, 28, 62, 0.62);
 }
 
 * {
@@ -19,6 +24,7 @@ body {
   background: var(--sky-top);
   color: var(--ink);
   font-family: system-ui, "Segoe UI", "Hiragino Sans", "Noto Sans JP", "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -26,19 +32,22 @@ a {
   color: inherit;
 }
 
-/* The night sky: two layers of small stars over a dark gradient. */
+/* The night sky: two layers of small stars over a dark gradient, fading
+   into the page at the bottom. */
 .sky {
   position: relative;
   min-height: 100vh;
   min-height: 100svh;
   overflow: hidden;
   background:
+    linear-gradient(180deg, rgba(6, 8, 18, 0) 72%, var(--sky-top)),
     radial-gradient(1px 1px at 20px 30px, rgba(207, 216, 255, 0.7), transparent),
     radial-gradient(1px 1px at 140px 90px, rgba(207, 216, 255, 0.5), transparent),
     radial-gradient(1.5px 1.5px at 90px 160px, rgba(207, 216, 255, 0.6), transparent),
     radial-gradient(1px 1px at 230px 210px, rgba(207, 216, 255, 0.45), transparent),
+    radial-gradient(ellipse 80% 55% at 50% 100%, rgba(242, 165, 65, 0.1), transparent 70%),
     linear-gradient(135deg, var(--sky-top), var(--sky-bottom));
-  background-size: 260px 260px, 260px 260px, 260px 260px, 260px 260px, 100% 100%;
+  background-size: 100% 100%, 260px 260px, 260px 260px, 260px 260px, 260px 260px, 100% 100%, 100% 100%;
 }
 
 .bar {
@@ -148,82 +157,349 @@ a {
   text-align: center;
   /* A soft shade behind the text, so a microwave flying behind it does not
      make it hard to read (review of plan 0006, M-1). */
-  background: radial-gradient(ellipse 46rem 17rem at 50% 50%, rgba(6, 8, 18, 0.78), rgba(6, 8, 18, 0) 100%);
+  background: radial-gradient(ellipse 46rem 17rem at 50% 50%, rgba(6, 8, 18, 0.8), rgba(6, 8, 18, 0) 100%);
 }
 
+/* The title is lit from above, like brushed metal under a lamp. The shadow
+   is a filter, as text-shadow shows through transparent text. */
 h1 {
   margin: 0;
-  font-size: clamp(2.6rem, 9vw, 6rem);
+  font-size: clamp(2.8rem, 10vw, 6.6rem);
   font-weight: 800;
-  letter-spacing: -0.02em;
-  line-height: 1.05;
-  text-shadow: 0 2px 24px rgba(6, 8, 18, 0.8);
+  letter-spacing: -0.035em;
+  line-height: 1;
+  background: linear-gradient(180deg, #ffffff 35%, #aeb9da 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 4px 28px rgba(6, 8, 18, 0.9));
 }
 
 .tag {
-  margin: 0.9rem 0 0;
-  color: #b9c2d9;
-  font-size: clamp(0.95rem, 2.4vw, 1.2rem);
+  margin: 1.1rem 0 0;
+  color: var(--soft);
+  font-size: clamp(1rem, 2.4vw, 1.25rem);
   text-shadow: 0 1px 12px rgba(6, 8, 18, 0.9);
 }
 
 .dl {
   display: inline-block;
-  margin-top: 2.2rem;
-  padding: 0.9rem 2.4rem;
+  margin-top: 2.4rem;
+  padding: 0.95rem 2.6rem;
   border-radius: 999px;
-  background: var(--glow);
+  background: linear-gradient(180deg, #f7b65c, var(--glow));
   color: #1d1305;
   font-weight: 700;
   font-size: 1.05rem;
+  letter-spacing: 0.02em;
   text-decoration: none;
-  box-shadow: 0 6px 28px rgba(242, 165, 65, 0.35);
+  box-shadow: 0 0 0 1px rgba(255, 214, 150, 0.4) inset, 0 8px 32px rgba(242, 165, 65, 0.38);
   transition: transform 0.2s, box-shadow 0.2s;
 }
 
 .dl:hover,
 .dl:focus-visible {
   transform: translateY(-2px);
-  box-shadow: 0 10px 34px rgba(242, 165, 65, 0.5);
+  box-shadow: 0 0 0 1px rgba(255, 214, 150, 0.5) inset, 0 12px 40px rgba(242, 165, 65, 0.55);
+}
+
+.dl:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
 }
 
 .req {
   margin: 0.9rem 0 0;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.82rem;
 }
 
-/* Everything else is small and quiet (D-5). */
-footer {
-  max-width: 42rem;
+/* The sections below the sky. */
+main {
+  max-width: 70rem;
   margin: 0 auto;
-  padding: 3rem 1.5rem 4rem;
-  color: var(--muted);
-  font-size: 0.78rem;
-  line-height: 1.8;
+  padding: 0 1.5rem;
 }
 
-footer ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin: 0 0 1.5rem;
-  padding: 0;
-  list-style: none;
+section {
+  padding: clamp(4rem, 9vw, 6.5rem) 0;
 }
 
-footer li {
-  padding: 0.25rem 0.8rem;
-  border: 1px solid rgba(138, 147, 173, 0.35);
-  border-radius: 999px;
+section + section {
+  border-top: 1px solid var(--line);
 }
 
-footer p {
-  margin: 0 0 0.6rem;
+h2 {
+  margin: 0 0 2.5rem;
+  font-size: clamp(1.7rem, 4vw, 2.5rem);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+h2 > span.label {
+  display: block;
+  margin-bottom: 0.6rem;
+  color: var(--glow);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+h3 {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 700;
+  line-height: 1.45;
 }
 
 code {
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.07);
   font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.92em;
+}
+
+/* Features: two monitors that make one space, and the list beside them. */
+.showcase {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: clamp(2.5rem, 6vw, 5rem);
+  align-items: center;
+}
+
+/* The same flight is drawn in each monitor, shifted by the width of the
+   monitor and the gap between them, so that a microwave leaving one
+   monitor enters the next one (--gap and --bezel set the shift). */
+.duo {
+  --gap: clamp(0.75rem, 2.5vw, 1.5rem);
+  --bezel: 7px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--gap);
+}
+
+.screen {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border: var(--bezel) solid #1a1f33;
+  border-radius: 10px;
+  background:
+    radial-gradient(1px 1px at 18% 22%, rgba(207, 216, 255, 0.7), transparent),
+    radial-gradient(1px 1px at 64% 14%, rgba(207, 216, 255, 0.5), transparent),
+    radial-gradient(1px 1px at 82% 58%, rgba(207, 216, 255, 0.55), transparent),
+    radial-gradient(1px 1px at 36% 76%, rgba(207, 216, 255, 0.45), transparent),
+    linear-gradient(135deg, var(--sky-top), var(--sky-bottom));
+  box-shadow: 0 0 0 1px rgba(160, 175, 220, 0.12), 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.lane {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(200% + var(--gap) + 2 * var(--bezel));
+  height: 100%;
+}
+
+.s2 .lane {
+  left: calc(-100% - var(--gap) - 2 * var(--bezel));
+}
+
+.m {
+  position: absolute;
+  width: 15%;
+  animation: cross var(--t) linear infinite;
+  animation-delay: var(--d);
+}
+
+.m1 { --t: 9s; --d: -2s; --y0: -25%; --y1: 70%; --r: -10deg; }
+.m2 { --t: 13s; --d: -8s; --y0: 10%; --y1: 105%; --r: 12deg; width: 10%; opacity: 0.85; }
+
+/* From the right monitor to the left one, downwards, as in the product. */
+@keyframes cross {
+  from {
+    left: 104%;
+    top: var(--y0);
+    transform: rotate(var(--r));
+  }
+  to {
+    left: -18%;
+    top: var(--y1);
+    transform: rotate(calc(var(--r) * -1));
+  }
+}
+
+.points {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: point;
+}
+
+.points li {
+  display: grid;
+  grid-template-columns: 2.6rem 1fr;
+  padding: 1rem 0;
+  border-top: 1px solid var(--line);
+  counter-increment: point;
+}
+
+.points li:first-child {
+  border-top: 0;
+}
+
+.points li::before {
+  content: counter(point, decimal-leading-zero);
+  grid-row: span 2;
+  padding-top: 0.2rem;
+  color: var(--glow);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.8rem;
+}
+
+.points p {
+  margin: 0.2rem 0 0;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+/* Settings: two panels, one for each tab of the settings window. */
+.lead {
+  max-width: 40rem;
+  margin: -1.2rem 0 2.5rem;
+  color: var(--soft);
+}
+
+.panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.panel,
+.way {
+  padding: 1.6rem 1.75rem;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: linear-gradient(180deg, var(--panel), rgba(10, 13, 30, 0.6));
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 20px 50px rgba(0, 0, 0, 0.35);
+}
+
+.tab {
+  width: fit-content;
+  margin: 0 0 0.6rem;
+  padding: 0.2rem 0.8rem;
+  border: 1px solid rgba(242, 165, 65, 0.45);
+  border-radius: 999px;
+  color: var(--led);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+dl {
+  margin: 0;
+}
+
+.opt {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.15rem 1rem;
+  padding: 0.95rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.opt:first-child {
+  border-top: 0;
+}
+
+dt {
+  font-weight: 600;
+}
+
+dd {
+  margin: 0;
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.opt .val {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  justify-self: end;
+  padding: 0.1rem 0.55rem;
+  border-radius: 6px;
+  background: rgba(242, 165, 65, 0.1);
+  color: var(--led);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.78rem;
+  text-align: right;
+}
+
+/* Download: two ways to use it, and the button again. */
+.ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1.5rem;
+}
+
+.way ol {
+  margin: 0.9rem 0 0;
+  padding-left: 1.3rem;
+  color: var(--soft);
+}
+
+.way li + li {
+  margin-top: 0.4rem;
+}
+
+.way p {
+  margin: 0.9rem 0 0;
+  color: var(--soft);
+}
+
+.cta {
+  margin-top: 3rem;
+  text-align: center;
+}
+
+.cta .dl {
+  margin-top: 0;
+}
+
+.note {
+  max-width: 38rem;
+  margin: 2rem auto 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+/* The footer stays small and quiet (plan 0006, F-01). */
+footer {
+  padding: 3rem 1.5rem 4rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.78rem;
+  text-align: center;
+}
+
+footer p {
+  margin: 0 0 0.4rem;
+}
+
+footer .mark {
+  margin-bottom: 0.8rem;
+  color: var(--soft);
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -240,6 +516,16 @@ code {
   .dl {
     transition: none;
   }
+
+  /* The two microwaves of the monitors stop where they are, one of them
+     across the gap between the monitors. */
+  .m {
+    animation: none;
+    transform: rotate(var(--r));
+  }
+
+  .m1 { left: 43%; top: 22%; }
+  .m2 { left: 18%; top: 58%; }
 }
 
 /* On a narrow screen the text fills the middle, so the still microwaves
@@ -267,4 +553,29 @@ code {
   .f3 { --sy: 66vh; }
   .f4 { --sy: 12vh; }
   .f5 { --sy: 82vh; }
+}
+
+/* One column on a narrow screen: the monitors above the list. */
+@media (max-width: 860px) {
+  .showcase {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  .opt {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .opt .val {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
+    text-align: left;
+  }
+
+  .panel,
+  .way {
+    padding: 1.3rem 1.25rem;
+  }
 }
