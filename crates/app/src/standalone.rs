@@ -341,10 +341,11 @@ impl StandaloneApp {
     }
 
     fn redraw(&mut self) {
-        let local = Some(win::local_time());
+        let (time, date) = win::local_now();
+        let local = Some(time);
         let clock_mask = theme::clock_mask(
             local,
-            Some(win::local_date()),
+            Some(date),
             self.config.clock.format,
             self.config.clock.enabled,
             self.config.theme.seasonal,

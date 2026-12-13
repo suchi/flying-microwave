@@ -942,10 +942,11 @@ impl SaverApp {
     /// Tries to draw the window at `position` (ADR-0025). Returns whether a
     /// frame was presented. A window with no target is not drawn here.
     fn try_draw(&mut self, position: usize, now: Instant) -> bool {
-        let local = Some(win::local_time());
+        let (time, date) = win::local_now();
+        let local = Some(time);
         let clock_mask = theme::clock_mask(
             local,
-            Some(win::local_date()),
+            Some(date),
             self.clock.format,
             self.clock.enabled,
             self.theme.seasonal,

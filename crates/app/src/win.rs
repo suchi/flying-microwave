@@ -434,30 +434,28 @@ fn known_folder(id: &GUID) -> Option<PathBuf> {
     path
 }
 
-/// The local time of day, for the LED clock (plan 0005, F-06). Values that
-/// do not fit are passed on as 255, which the clock shows as nothing.
-pub fn local_time() -> flying_microwave_core::clock::LocalTime {
+/// The local time of day and date, read together so that both are of the
+/// same moment (for the LED clock, plan 0005, F-06, and the seasonal themes,
+/// plan 0011, F-01). Values that do not fit are passed on as 255, which the
+/// clock shows as nothing and which has no theme.
+pub fn local_now() -> (
+    flying_microwave_core::clock::LocalTime,
+    flying_microwave_core::clock::LocalDate,
+) {
     let mut t = SYSTEMTIME::default();
     // SAFETY: GetLocalTime only writes the SYSTEMTIME it is given.
     unsafe { GetLocalTime(&mut t) };
     let part = |v: u16| u8::try_from(v).unwrap_or(u8::MAX);
-    flying_microwave_core::clock::LocalTime {
-        hour: part(t.wHour),
-        minute: part(t.wMinute),
-        second: part(t.wSecond),
-    }
-}
-
-/// The local date, for the seasonal themes (plan 0011, F-01). A month or day
-/// that does not fit is passed on as 255, which has no theme.
-pub fn local_date() -> flying_microwave_core::clock::LocalDate {
-    let mut t = SYSTEMTIME::default();
-    // SAFETY: GetLocalTime only writes the SYSTEMTIME it is given.
-    unsafe { GetLocalTime(&mut t) };
-    let part = |v: u16| u8::try_from(v).unwrap_or(u8::MAX);
-    flying_microwave_core::clock::LocalDate {
-        year: t.wYear,
-        month: part(t.wMonth),
-        day: part(t.wDay),
-    }
+    (
+        flying_microwave_core::clock::LocalTime {
+            hour: part(t.wHour),
+            minute: part(t.wMinute),
+            second: part(t.wSecond),
+        },
+        flying_microwave_core::clock::LocalDate {
+            year: t.wYear,
+            month: part(t.wMonth),
+            day: part(t.wDay),
+        },
+    )
 }

@@ -239,10 +239,11 @@ impl PreviewApp {
     }
 
     fn redraw(&mut self) {
-        let local = Some(win::local_time());
+        let (time, date) = win::local_now();
+        let local = Some(time);
         let clock_mask = theme::clock_mask(
             local,
-            Some(win::local_date()),
+            Some(date),
             self.clock.format,
             self.clock.enabled,
             self.theme.seasonal,
