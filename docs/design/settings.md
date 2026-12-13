@@ -103,7 +103,7 @@ flowchart LR
     ok -->|"Defaults"| reset["reset form to defaults"] --> edit
 ```
 
-- タブ構成: Flight / Display / Extras / About(Extrasは上記のとおりPhase 4から)。
+- タブ構成: Flight / Display / Extras / About(Extrasはv0.5.0から。上記)。
 - Aboutにはバージョン、ライセンス、依存ライブラリのライセンス表記、着想元についての説明([先行作品と知的財産上の配慮](../research/prior-art-and-ip.md)のIP-1の範囲)、プロジェクトのURLを表示する。
 - 保存に失敗した場合は、設定画面内にエラーメッセージを表示する(設定画面は利用者の操作中なので表示してよい)。
 - 選択肢のUIラベル: `flight.style`はTumbling・Level、`clock.format`は24-hour・12-hour、`clock.mode`はClock・Timer・Mixed、`display.max_fps`はMatch monitor・30 fps・60 fps・120 fps、`display.monitors`はAll monitors・Primary only、`input.exit_sensitivity`はLow・Medium・High。
