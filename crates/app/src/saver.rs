@@ -23,7 +23,6 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use flying_microwave_core::clock;
 use flying_microwave_core::config::{self, Config, Monitors};
 use flying_microwave_core::exit_policy::{self, Decision, Event, ExitPolicy};
 use flying_microwave_core::flight::{Style, World};
@@ -33,6 +32,7 @@ use flying_microwave_core::pacing::{FramePacer, Pace};
 use flying_microwave_core::sim::SimParams;
 use flying_microwave_core::sky;
 use flying_microwave_core::span::{self, Space};
+use flying_microwave_core::theme;
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, WindowEvent};
@@ -135,6 +135,8 @@ struct SaverApp {
     clock: config::Clock,
     /// The `[background]` table of the settings.
     background: config::Background,
+    /// The `[theme]` table of the settings.
+    theme: config::Theme,
     /// `display.max_fps`.
     max_fps: u32,
     /// `display.monitors = "primary"`.
@@ -202,6 +204,7 @@ pub fn run() -> i32 {
         style: Style::default(),
         clock: config::Clock::default(),
         background: config::Background::default(),
+        theme: config::Theme::default(),
         max_fps: 0,
         only_primary: false,
         one_space: false,
@@ -422,6 +425,7 @@ impl SaverApp {
         self.style = config.flight.style;
         self.clock = config.clock;
         self.background = config.background;
+        self.theme = config.theme;
         self.max_fps = config.display.max_fps.value();
         self.only_primary = config.display.monitors == Monitors::Primary;
         self.one_space = config.display.one_space && !self.only_primary;
@@ -939,7 +943,13 @@ impl SaverApp {
     /// frame was presented. A window with no target is not drawn here.
     fn try_draw(&mut self, position: usize, now: Instant) -> bool {
         let local = Some(win::local_time());
-        let clock_mask = clock::led_mask(local, self.clock.format, self.clock.enabled);
+        let clock_mask = theme::clock_mask(
+            local,
+            Some(win::local_date()),
+            self.clock.format,
+            self.clock.enabled,
+            self.theme.seasonal,
+        );
         let background = sky::background_rgb(local, self.background.time_of_day);
         let w = &mut self.windows[position];
         let (Some(target), Some(gpu)) = (w.target.as_mut(), self.gpu.as_ref()) else {

@@ -447,3 +447,17 @@ pub fn local_time() -> flying_microwave_core::clock::LocalTime {
         second: part(t.wSecond),
     }
 }
+
+/// The local date, for the seasonal themes (plan 0011, F-01). A month or day
+/// that does not fit is passed on as 255, which has no theme.
+pub fn local_date() -> flying_microwave_core::clock::LocalDate {
+    let mut t = SYSTEMTIME::default();
+    // SAFETY: GetLocalTime only writes the SYSTEMTIME it is given.
+    unsafe { GetLocalTime(&mut t) };
+    let part = |v: u16| u8::try_from(v).unwrap_or(u8::MAX);
+    flying_microwave_core::clock::LocalDate {
+        year: t.wYear,
+        month: part(t.wMonth),
+        day: part(t.wDay),
+    }
+}

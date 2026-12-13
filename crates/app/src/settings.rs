@@ -1,6 +1,6 @@
 //! The settings window (plan 0004, F-03 to F-05, F-08 and F-09).
 //!
-//! An eframe window with the Flight, Display and About tabs and the
+//! An eframe window with the Flight, Display, Extras and About tabs and the
 //! Defaults, OK and Cancel buttons. OK writes the settings file
 //! ([`crate::storage`]); `/s` and `/p` only read it.
 //!
@@ -396,6 +396,7 @@ fn apply_style(ctx: &egui::Context) {
 enum Tab {
     Flight,
     Display,
+    Extras,
     About,
 }
 
@@ -493,6 +494,7 @@ impl SettingsApp {
             for (tab, name) in [
                 (Tab::Flight, "Flight"),
                 (Tab::Display, "Display"),
+                (Tab::Extras, "Extras"),
                 (Tab::About, "About"),
             ] {
                 let selected = self.tab == tab;
@@ -670,6 +672,18 @@ impl SettingsApp {
         );
     }
 
+    fn extras(&mut self, ui: &mut Ui) {
+        let theme = &mut self.form.theme;
+        row(
+            ui,
+            "Seasonal themes",
+            Some("Special touches on some days, such as New Year."),
+            |ui| {
+                ui.checkbox(&mut theme.seasonal, "");
+            },
+        );
+    }
+
     fn about(&self, ui: &mut Ui) {
         // Why: the tab is only about 225 points high. With rows of the text
         // height, tighter spacing and the small text below, the notices get
@@ -826,6 +840,7 @@ impl eframe::App for SettingsApp {
             .show(ui, |ui| match self.tab {
                 Tab::Flight => scrolled(ui, |ui| self.flight(ui)),
                 Tab::Display => scrolled(ui, |ui| self.display(ui)),
+                Tab::Extras => scrolled(ui, |ui| self.extras(ui)),
                 Tab::About => self.about(ui),
             });
     }

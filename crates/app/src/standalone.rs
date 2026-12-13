@@ -14,12 +14,12 @@ use std::process::{Child, Command};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use flying_microwave_core::clock;
 use flying_microwave_core::config::Config;
 use flying_microwave_core::flight::World;
 use flying_microwave_core::pacing::{FramePacer, Pace};
 use flying_microwave_core::sky;
 use flying_microwave_core::standalone::{self as decide, Action, Cursor, Key, View};
+use flying_microwave_core::theme;
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, WindowEvent};
@@ -342,8 +342,13 @@ impl StandaloneApp {
 
     fn redraw(&mut self) {
         let local = Some(win::local_time());
-        let clock_mask =
-            clock::led_mask(local, self.config.clock.format, self.config.clock.enabled);
+        let clock_mask = theme::clock_mask(
+            local,
+            Some(win::local_date()),
+            self.config.clock.format,
+            self.config.clock.enabled,
+            self.config.theme.seasonal,
+        );
         let background = sky::background_rgb(local, self.config.background.time_of_day);
         let (Some(window), Some(world), Some(gpu), Some(target)) = (
             self.window.as_ref(),
