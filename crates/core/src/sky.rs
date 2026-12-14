@@ -1,4 +1,5 @@
-//! The background color by the time of day (plan 0010, F-01 and F-02).
+//! The background color by the time of day (plan 0010, F-01 and F-02), and
+//! how bright the body is by the same times (plan 0012).
 //!
 //! A few times of day have a color, and the colors in between are linear
 //! interpolations of the two around them, so the background changes slowly
@@ -18,6 +19,13 @@ pub const DAY_RGB: [u8; 3] = [22, 38, 58];
 pub const DUSK_RGB: [u8; 3] = [56, 30, 20];
 /// No component of any background is above this (G-5).
 pub const MAX_COMPONENT: u8 = 60;
+
+/// How bright the body, the door and the food are at night, against the day
+/// (plan 0012, F-01 and E-2). The inside, the turntable and the LED keep
+/// their light.
+pub const NIGHT_BODY_LIGHT: f32 = 0.35;
+/// How bright they are at dawn and at dusk: between the night and the day.
+const TWILIGHT_BODY_LIGHT: f32 = 0.7;
 
 /// Seconds in a day.
 const DAY_SECONDS: u32 = 24 * 60 * 60;
@@ -65,6 +73,17 @@ fn around<T: Copy>(keys: &[(u32, T)], seconds: u32) -> Option<(T, T, f64)> {
     Some((from.1, to.1, t))
 }
 
+/// How bright the body is at each time of day: the same times as [`KEYS`]
+/// (plan 0012, F-02), so it darkens with the background.
+const LIGHT_KEYS: [(u32, f32); 6] = [
+    (hm(4, 30), NIGHT_BODY_LIGHT),
+    (hm(6, 0), TWILIGHT_BODY_LIGHT),
+    (hm(8, 0), 1.0),
+    (hm(16, 30), 1.0),
+    (hm(18, 0), TWILIGHT_BODY_LIGHT),
+    (hm(19, 30), NIGHT_BODY_LIGHT),
+];
+
 /// The color at `seconds` after midnight (below [`DAY_SECONDS`]), from the
 /// colors at the times of `keys` (seconds after midnight, in order): a linear
 /// interpolation of the two times around it, wrapping around midnight.
@@ -101,6 +120,18 @@ fn seconds_of(time: Option<LocalTime>, enabled: bool) -> Option<u32> {
 /// (`background.time_of_day`) or the time is unknown.
 pub fn background_rgb(time: Option<LocalTime>, enabled: bool) -> [u8; 3] {
     seconds_of(time, enabled).map_or(NIGHT_RGB, |seconds| interpolate(&KEYS, seconds))
+}
+
+/// How bright the body, the door and the food are at `time`, against the
+/// day: [`NIGHT_BODY_LIGHT`] at night, 1.0 in the day and in between at dawn
+/// and dusk (plan 0012). 1.0 when the change is off
+/// (`background.time_of_day`, E-1) or the time is unknown.
+pub fn body_light(time: Option<LocalTime>, enabled: bool) -> f32 {
+    seconds_of(time, enabled)
+        .and_then(|seconds| around(&LIGHT_KEYS, seconds))
+        .map_or(1.0, |(from, to, t)| {
+            (f64::from(from) + (f64::from(to) - f64::from(from)) * t) as f32
+        })
 }
 
 #[cfg(test)]
@@ -233,5 +264,66 @@ mod tests {
         assert!(largest_step(t(0), t(59)) <= 1);
         // A leap second is accepted, as by the clock.
         assert!(largest_step(t(59), t(60)) <= 1);
+    }
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-4
+    }
+
+    #[test]
+    fn the_body_is_dark_at_night_and_full_in_the_day() {
+        assert!(close(body_light(at(2, 0), true), NIGHT_BODY_LIGHT));
+        assert!(close(body_light(at(22, 0), true), NIGHT_BODY_LIGHT));
+        assert!(close(body_light(at(12, 0), true), 1.0));
+    }
+
+    #[test]
+    fn the_night_body_is_35_percent() {
+        assert!(close(NIGHT_BODY_LIGHT, 0.35));
+    }
+
+    #[test]
+    fn the_body_light_at_each_boundary() {
+        assert!(close(body_light(at(4, 30), true), NIGHT_BODY_LIGHT));
+        assert!(close(body_light(at(6, 0), true), 0.7));
+        assert!(close(body_light(at(8, 0), true), 1.0));
+        assert!(close(body_light(at(16, 30), true), 1.0));
+        assert!(close(body_light(at(18, 0), true), 0.7));
+        assert!(close(body_light(at(19, 30), true), NIGHT_BODY_LIGHT));
+    }
+
+    #[test]
+    fn the_body_light_in_between_is_interpolated() {
+        // Halfway from dawn (0.7) to the day (1.0).
+        assert!(close(body_light(at(7, 0), true), 0.85));
+        // Halfway from the night (0.35) to dawn (0.7).
+        assert!(close(body_light(at(5, 15), true), 0.525));
+        // Halfway from dusk (0.7) to the night (0.35).
+        assert!(close(body_light(at(18, 45), true), 0.525));
+    }
+
+    #[test]
+    fn the_body_light_meets_at_midnight() {
+        assert_eq!(body_light(at(23, 59), true), body_light(at(0, 0), true));
+    }
+
+    #[test]
+    fn the_body_light_changes_slowly() {
+        let mut previous = body_light(at(23, 59), true);
+        for (h, m) in every_minute() {
+            let l = body_light(at(h, m), true);
+            assert!((NIGHT_BODY_LIGHT..=1.0).contains(&l), "{h}:{m} {l}");
+            assert!((l - previous).abs() < 0.01, "{h}:{m} {previous} {l}");
+            previous = l;
+        }
+    }
+
+    #[test]
+    fn off_or_unknown_time_is_the_full_body_light() {
+        assert_eq!(body_light(at(2, 0), false), 1.0);
+        assert_eq!(body_light(None, true), 1.0);
+        assert_eq!(body_light(None, false), 1.0);
+        assert_eq!(body_light(at(24, 0), true), 1.0);
+        assert_eq!(body_light(at(2, 255), true), 1.0);
     }
 }
