@@ -38,15 +38,14 @@ const KEYS: [(u32, [u8; 3]); 6] = [
     (hm(19, 30), NIGHT_RGB),
 ];
 
-/// The color at `seconds` after midnight (below [`DAY_SECONDS`]), from the
-/// colors at the times of `keys` (seconds after midnight, in order): a linear
-/// interpolation of the two times around it, wrapping around midnight.
-fn interpolate(keys: &[(u32, [u8; 3])], seconds: u32) -> [u8; 3] {
-    let (Some(&first), Some(&last)) = (keys.first(), keys.last()) else {
-        return NIGHT_RGB;
-    };
+/// The two times of `keys` (seconds after midnight, in order) around
+/// `seconds` (below [`DAY_SECONDS`]), wrapping around midnight, with their
+/// values and how far `seconds` is from the first to the second (0 to 1).
+/// `None` when `keys` is empty.
+fn around<T: Copy>(keys: &[(u32, T)], seconds: u32) -> Option<(T, T, f64)> {
+    let (&first, &last) = (keys.first()?, keys.last()?);
     let day = i64::from(DAY_SECONDS);
-    let at = |(time, rgb): (u32, [u8; 3])| (i64::from(time), rgb);
+    let at = |(time, value): (u32, T)| (i64::from(time), value);
     let (from, to) = match keys.iter().rposition(|&(time, _)| time <= seconds) {
         // After the last time: towards the first time of the next day.
         Some(i) => (
@@ -60,33 +59,48 @@ fn interpolate(keys: &[(u32, [u8; 3])], seconds: u32) -> [u8; 3] {
     };
     let span = to.0 - from.0;
     if span <= 0 {
-        return from.1;
+        return Some((from.1, from.1, 0.0));
     }
     let t = (i64::from(seconds) - from.0) as f64 / span as f64;
+    Some((from.1, to.1, t))
+}
+
+/// The color at `seconds` after midnight (below [`DAY_SECONDS`]), from the
+/// colors at the times of `keys` (seconds after midnight, in order): a linear
+/// interpolation of the two times around it, wrapping around midnight.
+fn interpolate(keys: &[(u32, [u8; 3])], seconds: u32) -> [u8; 3] {
+    let Some((from, to, t)) = around(keys, seconds) else {
+        return NIGHT_RGB;
+    };
     let mix = |a: u8, b: u8| {
         let v = f64::from(a) + (f64::from(b) - f64::from(a)) * t;
         // Always within 0 to 255: between two u8 values.
         v.round().clamp(0.0, 255.0) as u8
     };
     [
-        mix(from.1[0], to.1[0]),
-        mix(from.1[1], to.1[1]),
-        mix(from.1[2], to.1[2]),
+        mix(from[0], to[0]),
+        mix(from[1], to[1]),
+        mix(from[2], to[2]),
     ]
+}
+
+/// Seconds after midnight of `time` (below [`DAY_SECONDS`]), or `None` when
+/// the change is off (`background.time_of_day`), the time is unknown or the
+/// values are not a time.
+fn seconds_of(time: Option<LocalTime>, enabled: bool) -> Option<u32> {
+    let t = time.filter(|_| enabled)?;
+    if t.hour > 23 || t.minute > 59 || t.second > 60 {
+        return None;
+    }
+    let seconds = hm(u32::from(t.hour), u32::from(t.minute)) + u32::from(t.second);
+    // A leap second at 23:59:60 is midnight.
+    Some(seconds % DAY_SECONDS)
 }
 
 /// The background color for `time`, or [`NIGHT_RGB`] when the change is off
 /// (`background.time_of_day`) or the time is unknown.
 pub fn background_rgb(time: Option<LocalTime>, enabled: bool) -> [u8; 3] {
-    let Some(t) = time.filter(|_| enabled) else {
-        return NIGHT_RGB;
-    };
-    if t.hour > 23 || t.minute > 59 || t.second > 60 {
-        return NIGHT_RGB;
-    }
-    let seconds = hm(u32::from(t.hour), u32::from(t.minute)) + u32::from(t.second);
-    // A leap second at 23:59:60 is midnight.
-    interpolate(&KEYS, seconds % DAY_SECONDS)
+    seconds_of(time, enabled).map_or(NIGHT_RGB, |seconds| interpolate(&KEYS, seconds))
 }
 
 #[cfg(test)]
