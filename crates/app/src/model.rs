@@ -139,9 +139,18 @@ const EMIT_LED: f32 = 1.0;
 
 /// Brightness of a lit face: `AMBIENT + DIFFUSE * (0.5 + 0.5 * cos)` of the
 /// angle to the light, so it stays within 0.55..1.00 whatever the
-/// orientation (guideline G-3; ADR-0026).
+/// orientation (guideline G-3; ADR-0026). At night both are scaled by the
+/// body light ([`light_params`], plan 0012).
 pub const AMBIENT: f32 = 0.55;
 pub const DIFFUSE: f32 = 0.45;
+
+/// The ambient and diffuse strengths for the shader (`params` of `Globals`
+/// in `mesh.wgsl`) at `body_light` (`core::sky::body_light`): the lit faces
+/// (the body, the door and the food) darken, and the emissive ones (the
+/// inside, the turntable and the LED) keep their light (plan 0012, F-01).
+pub fn light_params(body_light: f32) -> [f32; 2] {
+    [AMBIENT * body_light, DIFFUSE * body_light]
+}
 
 /// Unit vector toward the light in view space: from the upper left, in front.
 pub fn light_dir() -> Vec3 {
@@ -1416,6 +1425,16 @@ mod tests {
             assert!((0.55 - 1e-6..=1.0 + 1e-6).contains(&k), "{k}");
         }
         assert!((light_dir().length() - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn light_params_scale_ambient_and_diffuse_by_the_body_light() {
+        assert_eq!(light_params(1.0), [AMBIENT, DIFFUSE]);
+        let [ambient, diffuse] = light_params(0.35);
+        assert!((ambient - AMBIENT * 0.35).abs() < 1e-6, "{ambient}");
+        assert!((diffuse - DIFFUSE * 0.35).abs() < 1e-6, "{diffuse}");
+        // The same ratio: a turn changes the brightness by the same share.
+        assert!((ambient / diffuse - AMBIENT / DIFFUSE).abs() < 1e-5);
     }
 
     /// The words of one written instance.
