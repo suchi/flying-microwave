@@ -139,8 +139,9 @@ const EMIT_LED: f32 = 1.0;
 
 /// Brightness of a lit face: `AMBIENT + DIFFUSE * (0.5 + 0.5 * cos)` of the
 /// angle to the light, so it stays within 0.55..1.00 whatever the
-/// orientation (guideline G-3; ADR-0026). At night both are scaled by the
-/// body light ([`light_params`], plan 0012).
+/// orientation (guideline G-3; ADR-0026), in the day. Both are scaled by the
+/// body light of the time of day ([`light_params`], plan 0012; 0.35 at
+/// night, 0.7 at dawn and dusk).
 pub const AMBIENT: f32 = 0.55;
 pub const DIFFUSE: f32 = 0.45;
 
