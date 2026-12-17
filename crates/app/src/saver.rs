@@ -952,6 +952,7 @@ impl SaverApp {
             self.theme.seasonal,
         );
         let background = sky::background_rgb(local, self.background.time_of_day);
+        let body_light = sky::body_light(local, self.background.time_of_day);
         let w = &mut self.windows[position];
         let (Some(target), Some(gpu)) = (w.target.as_mut(), self.gpu.as_ref()) else {
             return false;
@@ -993,7 +994,14 @@ impl SaverApp {
             }
         };
         w.last_frame = Some(now);
-        let frame = target.draw(gpu, &flyers, clock_mask, background, w.pacer.frame_period());
+        let frame = target.draw(
+            gpu,
+            &flyers,
+            clock_mask,
+            background,
+            body_light,
+            w.pacer.frame_period(),
+        );
         let timings = target.timings();
         w.stats.timed(timings.wait, timings.present, timings.total);
         // Incident 0035, plan 0005, D-24 (6): the attempt number is that of

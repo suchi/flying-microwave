@@ -351,6 +351,7 @@ impl StandaloneApp {
             self.config.theme.seasonal,
         );
         let background = sky::background_rgb(local, self.config.background.time_of_day);
+        let body_light = sky::body_light(local, self.config.background.time_of_day);
         let (Some(window), Some(world), Some(gpu), Some(target)) = (
             self.window.as_ref(),
             self.world.as_mut(),
@@ -376,7 +377,14 @@ impl StandaloneApp {
             None => FramePacer::new(self.config.display.max_fps.value(), None).frame_period(),
         };
         let attempts = self.stats.attempted();
-        let frame = target.draw(gpu, &world.instances(), clock_mask, background, signal_wait);
+        let frame = target.draw(
+            gpu,
+            &world.instances(),
+            clock_mask,
+            background,
+            body_light,
+            signal_wait,
+        );
         if let Some(took) = target
             .timings()
             .acquire

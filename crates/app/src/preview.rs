@@ -249,6 +249,7 @@ impl PreviewApp {
             self.theme.seasonal,
         );
         let background = sky::background_rgb(local, self.background.time_of_day);
+        let body_light = sky::body_light(local, self.background.time_of_day);
         let (Some(window), Some(world), Some(gpu), Some(target)) = (
             self.window.as_ref(),
             self.world.as_mut(),
@@ -274,7 +275,14 @@ impl PreviewApp {
             None => FramePacer::new(self.max_fps, None).frame_period(),
         };
         let attempts = self.stats.attempted();
-        let frame = target.draw(gpu, &world.instances(), clock_mask, background, signal_wait);
+        let frame = target.draw(
+            gpu,
+            &world.instances(),
+            clock_mask,
+            background,
+            body_light,
+            signal_wait,
+        );
         // Incident 0035, plan 0005, D-24 (6): counted by the app, which
         // outlives the surface target.
         if let Some(took) = target

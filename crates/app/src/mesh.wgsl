@@ -1,7 +1,8 @@
 // Draws the microwave meshes (crates/app/src/model.rs; ADR-0026) with a
 // depth buffer, the perspective camera and simple lighting: one directional
 // light plus ambient, in half-Lambert form, so the brightness changes
-// smoothly and stays within 0.55..1.00 as a body turns (guideline G-3).
+// smoothly and stays within 0.55..1.00 as a body turns (guideline G-3),
+// times the body light of the time of day (plan 0012; 0.35 at night).
 // Emissive vertices (the lit cavity, the turntable, the LED) ignore it.
 //
 // The atlas holds premultiplied alpha. Three passes, all on the same depth

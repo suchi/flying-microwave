@@ -402,6 +402,9 @@ struct Meshes {
     /// The projection set from outside (one space over several monitors,
     /// plan 0009); `None` uses the one of the surface aspect.
     projection: Option<Mat4>,
+    /// The body light the globals were last written with
+    /// (`core::sky::body_light`, plan 0012).
+    body_light: f32,
 }
 
 impl Meshes {
@@ -502,6 +505,7 @@ impl Meshes {
                 bytes: Vec::new(),
                 led_uv: scene.led_uv,
                 projection: None,
+                body_light: 1.0,
             })
         })?;
         meshes.write_globals(gpu, config.width, config.height);
@@ -522,17 +526,13 @@ impl Meshes {
             .projection
             .unwrap_or_else(|| flight::projection(width as f32 / height as f32));
         let light = model::light_dir();
+        let [ambient, diffuse] = model::light_params(self.body_light);
         let mut bytes = Vec::with_capacity(GLOBALS_BYTES as usize);
-        let values = projection.0.into_iter().flatten().chain([
-            light.x,
-            light.y,
-            light.z,
-            0.0,
-            model::AMBIENT,
-            model::DIFFUSE,
-            0.0,
-            0.0,
-        ]);
+        let values = projection
+            .0
+            .into_iter()
+            .flatten()
+            .chain([light.x, light.y, light.z, 0.0, ambient, diffuse, 0.0, 0.0]);
         for v in values {
             bytes.extend_from_slice(&v.to_ne_bytes());
         }
@@ -819,9 +819,10 @@ impl Target {
     }
 
     /// Draws one frame on the 8-bit RGB `background`
-    /// (`core::sky::background_rgb`). `clock` is the mask of the local time
-    /// (`core::clock::led_mask`) for the microwaves whose LED shows the
-    /// clock; the others show their timer, `End` or nothing
+    /// (`core::sky::background_rgb`), with the body, the door and the food
+    /// at `body_light` (`core::sky::body_light`, plan 0012). `clock` is the
+    /// mask of the local time (`core::clock::led_mask`) for the microwaves
+    /// whose LED shows the clock; the others show their timer, `End` or nothing
     /// (`FlyerInstance::led`). Waits for the swap chain for at most
     /// `signal_wait` (one frame; ADR-0028). Returns why the frame was
     /// skipped, if it was.
@@ -831,10 +832,11 @@ impl Target {
         flyers: &[FlyerInstance],
         clock: u32,
         background: [u8; 3],
+        body_light: f32,
         signal_wait: Duration,
     ) -> Frame {
         let started = Instant::now();
-        let frame = self.draw_timed(gpu, flyers, clock, background, signal_wait);
+        let frame = self.draw_timed(gpu, flyers, clock, background, body_light, signal_wait);
         self.timings.total = started.elapsed();
         frame
     }
@@ -846,6 +848,7 @@ impl Target {
         flyers: &[FlyerInstance],
         clock: u32,
         background: [u8; 3],
+        body_light: f32,
         signal_wait: Duration,
     ) -> Frame {
         use wgpu::CurrentSurfaceTexture as Acquired;
@@ -896,6 +899,13 @@ impl Target {
             Acquired::Validation => return Frame::Skipped(diag::Skip::Validation),
         };
 
+        // The globals change only when the body light does (plan 0012).
+        if let Some(meshes) = &mut self.meshes
+            && meshes.body_light != body_light
+        {
+            meshes.body_light = body_light;
+            meshes.write_globals(gpu, self.config.width, self.config.height);
+        }
         // `meshes` is only `Some` when the scene was made.
         let scene = gpu.scene.get().and_then(Option::as_ref);
         let drawing = match (&mut self.meshes, scene) {
