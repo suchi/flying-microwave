@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="590" height="434" viewBox="0 0 590 434">
+  <!-- Microwave of the compact shape: body and door faces. Face positions are fixed by crates/app/src/model.rs. The body color is applied when drawing (ADR-0033): the gradient "body" is replaced. -->
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b3b9c5"/><stop offset="1" stop-color="#7c8392"/></linearGradient>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a303b"/><stop offset="1" stop-color="#1a1e26"/></linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b2433"/><stop offset="1" stop-color="#0b0f17"/></linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.35"/><stop offset="0.45" stop-color="#ffffff" stop-opacity="0"/></linearGradient>
+  </defs>
+  <!-- front: 200 x 130 at (0, 0) -->
+  <g transform="translate(0 0)">
+    <rect width="200" height="130" fill="url(#body)"/>
+    <rect width="200" height="2" fill="#ffffff" opacity="0.25"/>
+    <rect x="8" y="8" width="130" height="114" rx="6" fill="#1a1f28"/>
+    <rect x="142" y="8" width="52" height="114" rx="5" fill="url(#panel)"/>
+    <rect x="147" y="13" width="42" height="20.3333" rx="3" fill="#06110f"/>
+    <rect x="150" y="40.3333" width="9.67" height="10" rx="2" fill="#4a5262"/>
+    <rect x="163.17" y="40.3333" width="9.67" height="10" rx="2" fill="#4a5262"/>
+    <rect x="176.33" y="40.3333" width="9.67" height="10" rx="2" fill="#4a5262"/>
+    <rect x="150" y="55.3333" width="9.67" height="10" rx="2" fill="#4a5262"/>
+    <rect x="163.17" y="55.3333" width="9.67" height="10" rx="2" fill="#4a5262"/>
+    <rect x="176.33" y="55.3333" width="9.67" height="10" rx="2" fill="#4a5262"/>
+    <rect x="150" y="70.3333" width="9.67" height="10" rx="2" fill="#4a5262"/>
+    <rect x="163.17" y="70.3333" width="9.67" height="10" rx="2" fill="#4a5262"/>
+    <rect x="176.33" y="70.3333" width="9.67" height="10" rx="2" fill="#4a5262"/>
+    <rect x="150" y="96" width="36" height="14" rx="4" fill="#9aa1ae" stroke="#5a6170" stroke-width="1.5"/>
+    <circle cx="186" cy="116" r="2.5" fill="#ff9a3c"/>
+  </g>
+  <!-- back, seen from behind: 200 x 130 at (210, 0) -->
+  <g transform="translate(210 0)">
+    <rect width="200" height="130" fill="url(#body)"/>
+    <rect x="20" y="22" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="29" y="22" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="38" y="22" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="47" y="22" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="56" y="22" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="65" y="22" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="74" y="22" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="83" y="22" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="92" y="22" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="101" y="22" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="20" y="31" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="29" y="31" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="38" y="31" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="47" y="31" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="56" y="31" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="65" y="31" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="74" y="31" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="83" y="31" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="92" y="31" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="101" y="31" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="20" y="40" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="29" y="40" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="38" y="40" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="47" y="40" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="56" y="40" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="65" y="40" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="74" y="40" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="83" y="40" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="92" y="40" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="101" y="40" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="20" y="49" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="29" y="49" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="38" y="49" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="47" y="49" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="56" y="49" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="65" y="49" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="74" y="49" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="83" y="49" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="92" y="49" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="101" y="49" width="5" height="5" rx="1" fill="#2a2e38" opacity="0.7"/>
+    <rect x="110" y="80" width="60" height="28" rx="3" fill="#2a2e38" opacity="0.55"/>
+  </g>
+  <!-- right side, seen from the right (its left edge meets the front): 170 x 130 at (420, 0) -->
+  <g transform="translate(420 0)">
+    <rect width="170" height="130" fill="url(#body)"/>
+    <line x1="12" y1="29" x2="12" y2="53" stroke="#2a2e38" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+    <line x1="18" y1="29" x2="18" y2="53" stroke="#2a2e38" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+    <line x1="24" y1="29" x2="24" y2="53" stroke="#2a2e38" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+    <line x1="30" y1="29" x2="30" y2="53" stroke="#2a2e38" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+    <line x1="36" y1="29" x2="36" y2="53" stroke="#2a2e38" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+    <line x1="42" y1="29" x2="42" y2="53" stroke="#2a2e38" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+  </g>
+  <!-- left side, seen from the left (its right edge meets the front): 170 x 130 at (0, 140) -->
+  <g transform="translate(0 140)">
+    <rect width="170" height="130" fill="url(#body)"/>
+    <line x1="158" y1="29" x2="158" y2="53" stroke="#2a2e38" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+    <line x1="152" y1="29" x2="152" y2="53" stroke="#2a2e38" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+    <line x1="146" y1="29" x2="146" y2="53" stroke="#2a2e38" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+    <line x1="140" y1="29" x2="140" y2="53" stroke="#2a2e38" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+    <line x1="134" y1="29" x2="134" y2="53" stroke="#2a2e38" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+    <line x1="128" y1="29" x2="128" y2="53" stroke="#2a2e38" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+  </g>
+  <!-- top, seen from above (its bottom edge meets the front): 200 x 170 at (180, 140) -->
+  <g transform="translate(180 140)">
+    <rect width="200" height="170" fill="url(#body)"/>
+    <rect x="8" y="8" width="184" height="154" rx="6" fill="none" stroke="#2a2e38" stroke-width="2.5" opacity="0.3"/>
+    <rect y="167" width="200" height="3" fill="#ffffff" opacity="0.18"/>
+  </g>
+  <!-- bottom, seen from below (its top edge meets the front): 200 x 170 at (390, 140) -->
+  <g transform="translate(390 140)">
+    <rect width="200" height="170" fill="url(#body)"/>
+    <rect width="200" height="170" fill="#1a1e26" opacity="0.35"/>
+    <rect x="70" y="65" width="60" height="40" rx="3" fill="#2a2e38" opacity="0.7"/>
+    <rect x="76" y="72" width="48" height="4" rx="1" fill="#9aa1ae" opacity="0.5"/>
+    <rect x="76" y="81" width="34" height="4" rx="1" fill="#9aa1ae" opacity="0.5"/>
+    <circle cx="26" cy="26" r="11" fill="#14171d"/>
+    <circle cx="174" cy="26" r="11" fill="#14171d"/>
+    <circle cx="26" cy="144" r="11" fill="#14171d"/>
+    <circle cx="174" cy="144" r="11" fill="#14171d"/>
+  </g>
+  <!-- door outside; the window glass is translucent: 130 x 114 at (0, 320) -->
+  <g transform="translate(0 320)">
+    <path fill-rule="evenodd" fill="#262c37" d="M0 0H130V114H0Z M20 12H110A8 8 0 0 1 118 20V94A8 8 0 0 1 110 102H20A8 8 0 0 1 12 94V20A8 8 0 0 1 20 12Z"/>
+    <rect x="0.5" y="0.5" width="129" height="113" rx="1" fill="none" stroke="#111111" stroke-width="1"/>
+    <rect x="12" y="12" width="106" height="90" rx="8" fill="url(#glass)" opacity="0.5"/>
+    <rect x="12" y="12" width="106" height="90" rx="8" fill="url(#shine)"/>
+    <rect x="120" y="33" width="8" height="48" rx="2.5" fill="#d8dce4"/>
+  </g>
+  <!-- door inside, seen from the cavity: 130 x 114 at (140, 320) -->
+  <g transform="translate(140 320)">
+    <path fill-rule="evenodd" fill="#1d222b" d="M0 0H130V114H0Z M20 12H110A8 8 0 0 1 118 20V94A8 8 0 0 1 110 102H20A8 8 0 0 1 12 94V20A8 8 0 0 1 20 12Z"/>
+    <rect x="5" y="5" width="120" height="104" rx="4" fill="none" stroke="#3a404c" stroke-width="2"/>
+    <rect x="12" y="12" width="106" height="90" rx="8" fill="#121821" opacity="0.45"/>
+  </g>
+</svg>

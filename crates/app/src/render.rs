@@ -25,9 +25,8 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use flying_microwave_core::flight::{self, FlyerInstance, Food, Kind};
+use flying_microwave_core::flight::{self, FlyerInstance, Food, Kind, Shape};
 use flying_microwave_core::pacing;
-use flying_microwave_core::sim::BODY_COLORS;
 use flying_microwave_core::space::Mat4;
 use winit::dpi::PhysicalSize;
 use winit::window::Window;
@@ -169,8 +168,9 @@ struct Scene {
     atlas: wgpu::BindGroup,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
-    body: [Range<u32>; BODY_COLORS as usize],
-    door: Range<u32>,
+    /// The body and the door of each shape, in the order of `Shape::ALL`.
+    body: [Range<u32>; Shape::ALL.len()],
+    door: [Range<u32>; Shape::ALL.len()],
     turntable: Range<u32>,
     /// The food, in the order of `Food::ALL`.
     food: [Range<u32>; Food::ALL.len()],
@@ -415,7 +415,8 @@ impl Meshes {
                 0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32, 8 => Uint32
             ];
             let instance_attributes = wgpu::vertex_attr_array![
-                4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 9 => Uint32
+                4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 9 => Uint32,
+                10 => Uint32
             ];
             let buffers = [
                 Some(wgpu::VertexBufferLayout {
@@ -425,7 +426,7 @@ impl Meshes {
                 }),
                 // Each flyer is three instances in a row: the model matrices
                 // of the body, the door and the turntable, each with the LED
-                // mask of the flyer.
+                // mask and the body color of the flyer.
                 Some(wgpu::VertexBufferLayout {
                     array_stride: model::INSTANCE_BYTES / 3,
                     step_mode: wgpu::VertexStepMode::Instance,
@@ -583,7 +584,7 @@ impl Meshes {
             let base = 3 * i as u32;
             match f.kind {
                 Kind::Microwave => {
-                    let body = scene.body[usize::from(f.color) % scene.body.len()].clone();
+                    let body = scene.body[model::shape_index(f.shape)].clone();
                     pass.draw_indexed(body, 0, base..base + 1);
                     pass.draw_indexed(scene.turntable.clone(), 0, base + 2..base + 3);
                 }
@@ -598,13 +599,15 @@ impl Meshes {
         for (i, f) in flyers.iter().enumerate() {
             if f.kind == Kind::Microwave {
                 let base = 3 * i as u32;
-                pass.draw_indexed(scene.door.clone(), 0, base + 1..base + 2);
+                let door = scene.door[model::shape_index(f.shape)].clone();
+                pass.draw_indexed(door, 0, base + 1..base + 2);
             }
         }
         pass.set_pipeline(&self.glass);
         for i in model::glass_order(flyers) {
             let base = 3 * i as u32;
-            pass.draw_indexed(scene.door.clone(), 0, base + 1..base + 2);
+            let door = scene.door[model::shape_index(flyers[i].shape)].clone();
+            pass.draw_indexed(door, 0, base + 1..base + 2);
         }
     }
 }
