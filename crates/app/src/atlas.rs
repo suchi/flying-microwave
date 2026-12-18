@@ -505,14 +505,21 @@ mod tests {
         }
         // The faces of the body box carry the share of the body color in
         // alpha (ADR-0033): every one shows the body somewhere, and the plain
-        // body near the top of the right side shows it nearly whole.
+        // body near the top of the right side shows it nearly whole. The
+        // bottom is shaded all over with a dark layer at 0.35, so it shows
+        // at most 0.65 of the body: 255 * 0.65 is about 166.
         for face in Face::all()
             .into_iter()
             .filter(|&f| crate::model::is_tinted(f))
         {
             let img = &images[face.index()];
             let most = img.rgba.iter().skip(3).step_by(4).max().copied();
-            assert!(most > Some(200), "{face:?}: {most:?}");
+            let least = if matches!(face, Face::Bottom(_)) {
+                160
+            } else {
+                200
+            };
+            assert!(most > Some(least), "{face:?}: {most:?}");
         }
         for shape in Shape::ALL {
             let a = alpha(Face::Side(shape), 0.9, 0.05);
