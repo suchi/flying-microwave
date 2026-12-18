@@ -208,8 +208,8 @@ pub struct FlyerInstance {
     pub turntable_phase: f32,
     /// Body color, one of the colors of `shape` (used by the microwaves only).
     pub color: u8,
-    /// Shape of the microwave; [`Shape::Standard`] for food, which does not
-    /// use it.
+    /// Shape of the microwave; always [`Shape::Standard`] for food, which
+    /// does not use it.
     pub shape: Shape,
     /// A microwave or a food item. Food has no door and no turntable; its
     /// door angle and turntable phase are not used.
@@ -578,10 +578,11 @@ impl World {
         // the kinds of food are far below 2^32. One draw picks them all.
         let pick = rng.next_u64() >> 32;
         let (shape, color) = shape_and_color(pick);
-        let kind = if food {
-            Kind::Food(Food::ALL[(pick % Food::ALL.len() as u64) as usize])
+        let (kind, shape) = if food {
+            let food = Food::ALL[(pick % Food::ALL.len() as u64) as usize];
+            (Kind::Food(food), Shape::Standard)
         } else {
-            Kind::Microwave
+            (Kind::Microwave, shape)
         };
         let display = if food {
             Display::Off
@@ -1027,6 +1028,22 @@ mod tests {
             }
             assert!(dials > 30, "{dials}");
         }
+    }
+
+    #[test]
+    fn food_has_the_standard_shape() {
+        let p = SimParams {
+            food_count: 100,
+            ..params(10)
+        };
+        let w = World::new(31, ASPECT, p, Style::Tumbling);
+        let food: Vec<_> = w
+            .instances()
+            .into_iter()
+            .filter(|i| matches!(i.kind, Kind::Food(_)))
+            .collect();
+        assert!(!food.is_empty());
+        assert!(food.iter().all(|i| i.shape == Shape::Standard));
     }
 
     #[test]
