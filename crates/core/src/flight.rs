@@ -586,7 +586,15 @@ impl World {
         let display = if food {
             Display::Off
         } else {
-            self.new_display()
+            // Drawn for every microwave so that the draws do not depend on
+            // the shape. The dial shape has no LED and no hidden timer
+            // either (plan 0013, E-3 and E-9).
+            let display = self.new_display();
+            if shape == Shape::Dial {
+                Display::Off
+            } else {
+                display
+            }
         };
         Flyer {
             // The previous state equals the new one so that interpolation
@@ -994,6 +1002,30 @@ mod tests {
         }
         for i in w.instances() {
             assert!(i.shape.colors().contains(&i.color), "{i:?}");
+        }
+    }
+
+    #[test]
+    fn dial_microwaves_show_nothing_and_never_burst() {
+        // Plan 0013, E-3 and E-9: no LED, so no clock and no hidden timer.
+        for mode in ClockMode::ALL {
+            let mut w = World::new(97, ASPECT, timers(400, mode), Style::Tumbling);
+            let mut dials = 0;
+            for _ in 0..400 {
+                let f = w.respawn(false);
+                if f.shape == Shape::Dial {
+                    dials += 1;
+                    assert_eq!(f.display, Display::Off, "{mode:?}");
+                }
+            }
+            for f in &w.flyers {
+                if f.shape == Shape::Dial {
+                    assert_eq!(f.display, Display::Off, "{mode:?}");
+                } else if f.kind == Kind::Microwave {
+                    assert_ne!(f.display, Display::Off, "{mode:?}");
+                }
+            }
+            assert!(dials > 30, "{dials}");
         }
     }
 
@@ -1716,9 +1748,13 @@ mod tests {
     fn timer_mode_gives_every_microwave_a_timer_of_three_to_eight_seconds() {
         let mut w = World::new(73, ASPECT, timers(500, ClockMode::Timer), Style::Tumbling);
         let mut seen = [false; 9];
-        let mut check = |display: Display| {
-            let Display::Timer(steps) = display else {
-                panic!("{display:?}");
+        let mut check = |f: &Flyer| {
+            // The dial shape has no LED (plan 0013, E-3 and E-9).
+            if f.shape == Shape::Dial {
+                return;
+            }
+            let Display::Timer(steps) = f.display else {
+                panic!("{:?}", f.display);
             };
             // Whole seconds.
             assert_eq!(steps % STEPS_PER_SECOND, 0, "{steps}");
@@ -1727,11 +1763,11 @@ mod tests {
             seen[seconds as usize] = true;
         };
         for f in &w.flyers {
-            check(f.display);
+            check(f);
         }
         // A microwave that appears again gets a new timer.
         for _ in 0..500 {
-            check(w.respawn(false).display);
+            check(&w.respawn(false));
         }
         assert_eq!(
             seen,
@@ -1744,7 +1780,14 @@ mod tests {
         let mut w = World::new(79, ASPECT, timers(50, ClockMode::Clock), Style::Tumbling);
         for _ in 0..200 {
             w.advance(Duration::from_millis(100));
-            assert!(leds(&w).iter().all(|l| *l == Led::Clock));
+            for i in w.instances() {
+                let led = if i.shape == Shape::Dial {
+                    Led::Off
+                } else {
+                    Led::Clock
+                };
+                assert_eq!(i.led, led);
+            }
             assert_eq!(w.flyers.len(), 50, "no burst without timers");
         }
     }
@@ -1752,7 +1795,11 @@ mod tests {
     #[test]
     fn mixed_mode_gives_half_of_the_microwaves_a_timer() {
         let share = |w: &World| {
-            let microwaves = w.flyers.iter().filter(|f| f.kind == Kind::Microwave);
+            // The dial shape has no LED (plan 0013, E-3 and E-9).
+            let microwaves = w
+                .flyers
+                .iter()
+                .filter(|f| f.kind == Kind::Microwave && f.shape != Shape::Dial);
             let (mut clocks, mut timers) = (0, 0);
             for f in microwaves {
                 match f.display {
@@ -1779,8 +1826,13 @@ mod tests {
         let mut w = World::new(89, ASPECT, timers(1, ClockMode::Mixed), Style::Tumbling);
         let mut clocks = 0;
         let mut timers = 0;
-        for _ in 0..400 {
+        // A sixth are dial microwaves, which have no LED (plan 0013, E-3 and
+        // E-9): about 400 of the 480 have a display.
+        for _ in 0..480 {
             w.flyers[0] = w.respawn(false);
+            if w.flyers[0].shape == Shape::Dial {
+                continue;
+            }
             match w.flyers[0].display {
                 Display::Clock => clocks += 1,
                 Display::Timer(_) => timers += 1,
