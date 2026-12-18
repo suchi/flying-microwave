@@ -6,7 +6,7 @@
 
 ### 概要
 
-Flying Microwave は、電子レンジが画面を飛び回る Windows 用のスクリーン セーバーです。古典的な「空飛ぶトースター」のスクリーン セーバーに着想を得た独自の作品で、その作者や権利者とは提携・承認などの関係はありません。ウィンドウや全画面で動くアプリとしても使えます。
+Flying Microwave は、電子レンジが画面を飛び回る Windows 用のスクリーン セーバーです。古典的な「空飛ぶトースター」のスクリーン セーバーに着想を得た独自の作品で、その作者や権利者とは提携・承認などの関係はありません。ウィンドウや全画面で動くアプリとしても使えます。電子レンジには、いろいろな色と形(小型、背の高いオーブンレンジ、ダイヤルの付いた古い形など)があります。
 
 ### 動作環境
 
@@ -82,7 +82,7 @@ Flying Microwave は MIT ライセンスで公開しています(`LICENSE.txt` �
 
 ### What it is
 
-Flying Microwave is a Windows screen saver in which microwave ovens fly across your screen. It is inspired by the classic flying-toaster screen savers, and is an independent work that is not affiliated with or endorsed by their creators or rights holders. It can also be run as an app, in a window or in full screen.
+Flying Microwave is a Windows screen saver in which microwave ovens fly across your screen. It is inspired by the classic flying-toaster screen savers, and is an independent work that is not affiliated with or endorsed by their creators or rights holders. It can also be run as an app, in a window or in full screen. The microwaves come in several colors and shapes (a compact one, a tall oven range, an old one with dials, and more).
 
 ### Requirements
 

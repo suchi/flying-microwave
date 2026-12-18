@@ -19,8 +19,9 @@ pub const TIME_STEP: Duration = Duration::from_nanos(8_333_333);
 /// simulation never has to catch up with a huge number of steps.
 pub const MAX_ELAPSED: Duration = Duration::from_millis(250);
 
-/// Number of body colors. `flight::FlyerInstance::color` is below this value.
-pub const BODY_COLORS: u8 = 4;
+/// Number of body colors: silver, graphite, white, mint and cream (plan
+/// 0013, E-6). `flight::FlyerInstance::color` is below this value.
+pub const BODY_COLORS: u8 = 5;
 
 /// Tunable simulation parameters.
 ///

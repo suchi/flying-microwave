@@ -194,7 +194,9 @@ pub fn rasterize_faces() -> Result<Vec<Image>, String> {
     use resvg::tiny_skia::{Pixmap, Transform};
     use resvg::usvg;
 
-    use crate::model::{Face, Sheet, sheets};
+    use crate::model::{
+        BLACK_GRADIENT, Face, NEUTRAL_GRADIENT, Sheet, is_tinted, sheets, with_body_gradient,
+    };
 
     let options = usvg::Options {
         // Why: the assets reference no images; refuse any, so that an asset
@@ -205,36 +207,70 @@ pub fn rasterize_faces() -> Result<Vec<Image>, String> {
         },
         ..usvg::Options::default()
     };
-    let trees = sheets()
-        .into_iter()
-        .map(|sheet| {
-            usvg::Tree::from_str(sheet.svg(), &options)
-                .map(|tree| (sheet, tree))
-                .map_err(|e| format!("{sheet:?} could not be parsed: {e}"))
-        })
-        .collect::<Result<Vec<(Sheet, usvg::Tree)>, String>>()?;
+    let parse = |sheet: Sheet, svg: &str| {
+        usvg::Tree::from_str(svg, &options)
+            .map_err(|e| format!("{sheet:?} could not be parsed: {e}"))
+    };
+    // Each sheet as it is drawn (a body sheet with its neutral body
+    // gradient) and, for a body sheet, with a black body gradient
+    // (ADR-0033).
+    let mut trees = Vec::new();
+    for sheet in sheets() {
+        let (neutral, black) = match sheet {
+            Sheet::Body(_) => (
+                with_body_gradient(sheet.svg(), NEUTRAL_GRADIENT)?,
+                Some(with_body_gradient(sheet.svg(), BLACK_GRADIENT)?),
+            ),
+            _ => (sheet.svg().to_owned(), None),
+        };
+        let black = black.map(|svg| parse(sheet, &svg)).transpose()?;
+        trees.push((sheet, parse(sheet, &neutral)?, black));
+    }
     Face::all()
         .into_iter()
         .map(|face| {
             let image = face.image();
-            let (_, tree) = trees
+            let (_, neutral, black) = trees
                 .iter()
-                .find(|(sheet, _)| *sheet == image.sheet)
+                .find(|(sheet, _, _)| *sheet == image.sheet)
                 .ok_or_else(|| format!("no sheet for {face:?}"))?;
-            let mut pixmap = Pixmap::new(image.width, image.height)
-                .ok_or_else(|| format!("{face:?}: empty image"))?;
             // Scale the face rectangle of the sheet to the pixmap; the rest
             // of the sheet falls outside and is clipped.
             let [x, y, w, h] = image.rect;
             let (sx, sy) = (image.width as f32 / w, image.height as f32 / h);
             let transform = Transform::from_row(sx, 0.0, 0.0, sy, -x * sx, -y * sy);
-            resvg::render(tree, transform, &mut pixmap.as_mut());
+            let draw = |tree: &usvg::Tree| {
+                let mut pixmap = Pixmap::new(image.width, image.height)
+                    .ok_or_else(|| format!("{face:?}: empty image"))?;
+                resvg::render(tree, transform, &mut pixmap.as_mut());
+                Ok::<Vec<u8>, String>(pixmap.take())
+            };
+            let rgba = match black {
+                Some(black) if is_tinted(face) => tinted(&draw(neutral)?, &draw(black)?),
+                _ => draw(neutral)?,
+            };
             Ok(Image {
                 width: image.width,
                 height: image.height,
-                rgba: pixmap.take(),
+                rgba,
             })
         })
+        .collect()
+}
+
+#[cfg(any(windows, test))]
+/// The image of a face that shows the body color, from its opaque
+/// renderings with the neutral and the black body gradient: the color is
+/// the black rendering (what lies over the body), the alpha how much of the
+/// neutral gradient shows (the difference of the two). The shader draws
+/// `color + alpha * body color` (ADR-0033).
+pub fn tinted(neutral: &[u8], black: &[u8]) -> Vec<u8> {
+    let (neutral, _) = neutral.as_chunks::<4>();
+    let (black, _) = black.as_chunks::<4>();
+    neutral
+        .iter()
+        .zip(black)
+        .flat_map(|(n, k)| [k[0], k[1], k[2], n[0].saturating_sub(k[0])])
         .collect()
 }
 
@@ -242,6 +278,8 @@ pub fn rasterize_faces() -> Result<Vec<Image>, String> {
 mod tests {
     use super::*;
     use crate::model::Face;
+    #[cfg(windows)]
+    use flying_microwave_core::flight::Shape;
 
     fn solid(width: u32, height: u32, rgba: [u8; 4]) -> Image {
         Image {
@@ -267,7 +305,8 @@ mod tests {
         assert_eq!(cells.len(), sizes.len());
         // Every device of the DX12 feature level 11 takes 16384 pixels;
         // the bound keeps the atlas near its size of v0.3.0, 4096 x 2080
-        // with the food (about 45 MB with the mipmaps; 2304 is about 50 MB,
+        // with the food (about 45 MB with the mipmaps; the four shapes with
+        // one neutral set each, ADR-0033, take 4096 x 2272; 2304 is about 50 MB,
         // plan 0005, D-17). Raise it only after deciding the memory for new
         // faces (plan 0001, N-04).
         assert!(height <= 2304, "{height}");
@@ -416,6 +455,18 @@ mod tests {
         assert_eq!(pixel(&atlas, 0, x.1 - 1, y.1 - 1), [2; 4]);
     }
 
+    #[test]
+    fn tinted_faces_keep_what_lies_over_the_body_and_its_share() {
+        // A pixel of plain body (white over black), one under a dark mark
+        // at 70% (0.3 of the body shows) and one of a panel (no body).
+        let neutral = [255, 255, 255, 255, 105, 101, 99, 255, 30, 40, 50, 255];
+        let black = [0, 0, 0, 255, 29, 25, 23, 255, 30, 40, 50, 255];
+        assert_eq!(
+            tinted(&neutral, &black),
+            vec![0, 0, 0, 255, 29, 25, 23, 76, 30, 40, 50, 0]
+        );
+    }
+
     #[cfg(windows)]
     #[test]
     fn rasterized_faces_have_the_expected_coverage() {
@@ -427,24 +478,20 @@ mod tests {
             let y = ((img.height as f32 * fy) as u32).min(img.height - 1);
             img.rgba[((y * img.width + x) * 4 + 3) as usize]
         };
-        // The body, cavity, turntable, LED and food are drawn as opaque
+        // The cavity, turntable, LED, dials and food are drawn as opaque
         // without looking at the texel alpha (fs_solid in mesh.wgsl), and the door
         // edges are kept only where opaque (fs_cutout): every pixel of their
         // images must be opaque, or the edges would come out darker or holed.
-        let solid = (0..4)
-            .flat_map(|c| {
-                [
-                    Face::Front,
-                    Face::Back,
-                    Face::Side,
-                    Face::Left,
-                    Face::Top,
-                    Face::Bottom,
-                ]
-                .map(|f| f(c))
-            })
-            .chain([Face::Cavity, Face::Turntable, Face::Led, Face::DoorEdge])
-            .chain(crate::model::FOOD_FACES);
+        let solid = [
+            Face::Cavity,
+            Face::Turntable,
+            Face::Led,
+            Face::DoorEdge,
+            Face::Knob,
+            Face::KnobSide,
+        ]
+        .into_iter()
+        .chain(crate::model::FOOD_FACES);
         for face in solid {
             let img = &images[face.index()];
             let clear = img
@@ -456,19 +503,36 @@ mod tests {
                 .count();
             assert_eq!(clear, 0, "{face:?} has pixels that are not opaque");
         }
+        // The faces of the body box carry the share of the body color in
+        // alpha (ADR-0033): every one shows the body somewhere, and the plain
+        // body near the top of the right side shows it nearly whole. The
+        // bottom is shaded all over with a dark layer at 0.35, so it shows
+        // at most 0.65 of the body: 255 * 0.65 is about 166.
+        for face in Face::all()
+            .into_iter()
+            .filter(|&f| crate::model::is_tinted(f))
+        {
+            let img = &images[face.index()];
+            let most = img.rgba.iter().skip(3).step_by(4).max().copied();
+            let least = if matches!(face, Face::Bottom(_)) {
+                160
+            } else {
+                200
+            };
+            assert!(most > Some(least), "{face:?}: {most:?}");
+        }
+        for shape in Shape::ALL {
+            let a = alpha(Face::Side(shape), 0.9, 0.05);
+            assert!(a > 240, "{shape:?}: {a}");
+        }
         // The door frame is opaque and its window lets the cavity show through.
-        assert_eq!(alpha(Face::DoorOuter, 0.02, 0.5), 255);
-        let window = alpha(Face::DoorOuter, 0.5, 0.75);
-        assert!((10..250).contains(&window), "window alpha {window}");
-        // The body colors differ.
-        let rgb = |color: u8| {
-            let img = &images[Face::Left(color).index()];
-            img.rgba[..3].to_vec()
-        };
-        for a in 0..4 {
-            for b in a + 1..4 {
-                assert_ne!(rgb(a), rgb(b));
-            }
+        for shape in Shape::ALL {
+            assert_eq!(alpha(Face::DoorOuter(shape), 0.02, 0.5), 255, "{shape:?}");
+            let window = alpha(Face::DoorOuter(shape), 0.5, 0.75);
+            assert!(
+                (10..250).contains(&window),
+                "{shape:?}: window alpha {window}"
+            );
         }
     }
 }

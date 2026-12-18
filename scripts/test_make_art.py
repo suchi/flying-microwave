@@ -48,43 +48,50 @@ class MakeArtTest(unittest.TestCase):
         # follows it.
         model = (ROOT / "crates" / "app" / "src" / "model.rs").read_text(encoding="utf-8")
 
-        def const(name, n):
-            m = re.search(rf"const {name}: \[f32; {n}\] = \[([^\]]+)\];", model)
+        def numbers(text):
+            return tuple(float(v) for v in text.split(","))
+
+        # The measures of the standard shape (the shape the art draws).
+        standard = re.search(r"Shape::Standard => Geometry \{(.*?)\n        \},", model, re.S)
+        self.assertIsNotNone(standard, "the geometry of the standard shape")
+
+        def measure(name):
+            m = re.search(rf"\b{name}: (?:Some\()?\[([^\]]+)\]", standard.group(1))
             self.assertIsNotNone(m, name)
-            return tuple(float(v) for v in m.group(1).split(","))
+            return numbers(m.group(1))
+
+        # The faces of the standard shape: front, back, right side, left
+        # side, top, bottom, door outside and door inside.
+        rects = re.search(r"if shape == Shape::Standard \{\s*return \[(.*?)\];", model, re.S)
+        self.assertIsNotNone(rects, "the faces of the standard shape")
+        shape_faces = [numbers(r) for r in re.findall(r"\[([^\[\]]+)\]", rects.group(1))]
+        self.assertEqual(len(shape_faces), 8)
 
         def face(arm):
             m = re.search(rf"{re.escape(arm)} => [^\[\n]*\[([^\]]+)\]", model)
             self.assertIsNotNone(m, arm)
-            bw, bh, bd = const("BODY_SVG", 3)
-            values = m.group(1).replace("bw", str(bw)).replace("bh", str(bh)).replace("bd", str(bd))
-            return tuple(float(v) for v in values.split(","))
+            return numbers(m.group(1))
 
-        self.assertEqual((make_art.BW, make_art.BH, make_art.BD), const("BODY_SVG", 3))
-        self.assertEqual(make_art.DOOR, const("DOOR_RECT", 4))
-        self.assertEqual(make_art.OPENING, const("OPENING_RECT", 4))
-        self.assertEqual(make_art.LED, const("LED_RECT", 4))
-        self.assertEqual(make_art.FACES["front"], face("Face::Front(c)"))
-        self.assertEqual(make_art.FACES["side"], face("Face::Side(c)"))
-        self.assertEqual(make_art.FACES["top"], face("Face::Top(c)"))
+        self.assertEqual((make_art.BW, make_art.BH, make_art.BD), measure("body"))
+        self.assertEqual(make_art.DOOR, measure("door"))
+        self.assertEqual(make_art.OPENING, measure("opening"))
+        self.assertEqual(make_art.LED, measure("led"))
+        self.assertEqual(make_art.FACES["front"], shape_faces[0])
+        self.assertEqual(make_art.FACES["side"], shape_faces[2])
+        self.assertEqual(make_art.FACES["top"], shape_faces[4])
+        self.assertEqual(make_art.DOOR_OUTER, shape_faces[6])
         self.assertEqual(make_art.CAVITY, face("Face::Cavity"))
         self.assertEqual(make_art.POPCORN_FRONT, face("Face::PopcornFront"))
         self.assertEqual(make_art.BENTO_TOP, face("Face::BentoTop"))
 
-        def other_face(arm, names):
-            # The arm may span lines (Face::Led), so read the first rect
-            # after "other(Sheet::...," rather than within one line.
-            m = re.search(rf"{re.escape(arm)} => other\(\s*Sheet::\w+,\s*\[([^\]]+)\]", model)
-            self.assertIsNotNone(m, arm)
-            values = m.group(1)
-            for name, value in names.items():
-                values = re.sub(rf"\b{name}\b", str(value), values)
-            return tuple(float(v) for v in values.split(","))
-
-        _, _, dw, dh = const("DOOR_RECT", 4)
-        _, _, lw, lh = const("LED_RECT", 4)
-        self.assertEqual(make_art.DOOR_OUTER, other_face("Face::DoorOuter", {"dw": dw, "dh": dh}))
-        self.assertEqual(make_art.LED_FACE, other_face("Face::Led", {"lw": lw, "lh": lh}))
+        # The LED image (Face::Led spans lines) is all of LED_SIZE.
+        size = re.search(r"pub const LED_SIZE: \[f32; 2\] = \[([^\]]+)\];", model)
+        self.assertIsNotNone(size, "LED_SIZE")
+        lw, lh = numbers(size.group(1))
+        m = re.search(r"Face::Led => image\(\s*Sheet::Led,\s*\[([^\]]+)\]", model)
+        self.assertIsNotNone(m, "Face::Led")
+        values = re.sub(r"\blw\b", str(lw), re.sub(r"\blh\b", str(lh), m.group(1)))
+        self.assertEqual(make_art.LED_FACE, numbers(values))
 
     def test_every_id_is_unique_and_every_reference_is_defined(self):
         # Review: an id left without its prefix would make the sheets share

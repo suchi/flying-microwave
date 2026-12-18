@@ -20,8 +20,8 @@ import re
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 BW, BH, BD = 240.0, 160.0, 210.0
-# Copied from crates/app/src/model.rs (BODY_SVG, DOOR_RECT, OPENING_RECT,
-# LED_RECT and Face::image); scripts/test_make_art.py checks that they match.
+# Copied from crates/app/src/model.rs (the geometry of Shape::Standard,
+# sheet_rects and Face::image); scripts/test_make_art.py checks that they match.
 DOOR = (10.0, 10.0, 156.0, 140.0)
 OPENING = (24.0, 24.0, 128.0, 112.0)
 LED = (178.0, 18.0, 48.0, 22.0)

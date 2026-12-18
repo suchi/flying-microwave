@@ -14,18 +14,56 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 use std::ops::Range;
 
 use flying_microwave_core::clock;
-use flying_microwave_core::flight::{FlyerInstance, Food, Kind};
+use flying_microwave_core::flight::{FlyerInstance, Food, Kind, Shape};
 use flying_microwave_core::sim::BODY_COLORS;
 use flying_microwave_core::space::{Mat4, Quat, Vec3};
 
-/// The body sheets, in the order of [`FlyerInstance::color`].
-pub const BODY_SVGS: [&str; BODY_COLORS as usize] = [
+/// The body sheet of each shape, in the order of [`Shape::ALL`]. The
+/// standard shape uses the silver sheet; the body color of every sheet is
+/// replaced when rasterized and applied when drawing (ADR-0033).
+pub const BODY_SVGS: [&str; Shape::ALL.len()] = [
     include_str!("../../../assets/sprites/microwave-body-silver.svg"),
-    include_str!("../../../assets/sprites/microwave-body-graphite.svg"),
-    include_str!("../../../assets/sprites/microwave-body-white.svg"),
-    include_str!("../../../assets/sprites/microwave-body-mint.svg"),
+    include_str!("../../../assets/sprites/microwave-compact.svg"),
+    include_str!("../../../assets/sprites/microwave-oven.svg"),
+    include_str!("../../../assets/sprites/microwave-dial.svg"),
 ];
-/// The door sheet: outside, inside and edges.
+
+/// The color applied to the body, in the order of [`FlyerInstance::color`]:
+/// silver, graphite, white, mint and cream (8-bit RGB; plan 0013, E-6 and
+/// E-8). The faces show it at the top of their gradient and 0.77 of it at
+/// the bottom ([`NEUTRAL_GRADIENT`]).
+pub const TINTS: [[u8; 3]; BODY_COLORS as usize] = [
+    [172, 179, 194],
+    [76, 82, 97],
+    [242, 246, 253],
+    [158, 233, 219],
+    [244, 234, 208],
+];
+
+/// The gray at the bottom of the neutral body gradient (0.77 of white).
+#[cfg(test)]
+const NEUTRAL_BOTTOM: u8 = 196;
+
+/// The body gradient of the neutral rendering and of the black one. The
+/// difference of the two is how much of the body color shows (ADR-0033).
+pub const NEUTRAL_GRADIENT: &str = r##"<linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c4c4c4"/></linearGradient>"##;
+pub const BLACK_GRADIENT: &str = r##"<linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000000"/><stop offset="1" stop-color="#000000"/></linearGradient>"##;
+
+/// `svg` with its body gradient (the element `<linearGradient id="body"`)
+/// replaced by `gradient`.
+pub fn with_body_gradient(svg: &str, gradient: &str) -> Result<String, String> {
+    let start = svg
+        .find(r#"<linearGradient id="body""#)
+        .ok_or("no body gradient")?;
+    let end = start
+        + svg[start..]
+            .find("</linearGradient>")
+            .ok_or("an unclosed body gradient")?
+        + "</linearGradient>".len();
+    Ok(format!("{}{gradient}{}", &svg[..start], &svg[end..]))
+}
+
+/// The door sheet of the standard shape: outside, inside and edges.
 pub const DOOR_SVG: &str = include_str!("../../../assets/sprites/microwave-door.svg");
 /// The interior sheet: cavity walls and turntable.
 pub const INTERIOR_SVG: &str = include_str!("../../../assets/sprites/microwave-interior.svg");
@@ -34,16 +72,110 @@ pub const LED_SVG: &str = include_str!("../../../assets/sprites/microwave-led.sv
 /// The food (plan 0005, D-17). One SVG unit is one pixel of the atlas.
 pub const FOOD_SVG: &str = include_str!("../../../assets/sprites/food.svg");
 
-/// SVG units of the body sheets per model unit (the front is 240 x 160).
+/// SVG units of the body sheets per model unit (the standard front is 240 x
+/// 160).
 const SVG_PER_UNIT: f32 = 160.0;
-/// Body size in SVG units: width, height and depth.
-const BODY_SVG: [f32; 3] = [240.0, 160.0, 210.0];
-/// The door on the front image: left, top, width, height (SVG units).
-const DOOR_RECT: [f32; 4] = [10.0, 10.0, 156.0, 140.0];
-/// The opening of the cavity behind the door, on the front image.
-const OPENING_RECT: [f32; 4] = [24.0, 24.0, 128.0, 112.0];
-/// The LED window on the front image.
-const LED_RECT: [f32; 4] = [178.0, 18.0, 48.0, 22.0];
+
+/// The measures of one shape in SVG units of its sheet (plan 0013, E-1).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Geometry {
+    /// Body size: width, height and depth.
+    body: [f32; 3],
+    /// The door on the front image: left, top, width, height.
+    door: [f32; 4],
+    /// The opening of the cavity behind the door, on the front image.
+    opening: [f32; 4],
+    /// The LED window on the front image, with the proportions of
+    /// [`LED_SIZE`]; none on the dial shape.
+    led: Option<[f32; 4]>,
+    /// The dials on the front image: center x, center y and radius.
+    knobs: &'static [[f32; 3]],
+}
+
+/// The measures of `shape`. The new shapes are those of
+/// `assets/sprites/microwave-<shape>.svg`.
+fn geometry(shape: Shape) -> Geometry {
+    match shape {
+        Shape::Standard => Geometry {
+            body: [240.0, 160.0, 210.0],
+            door: [10.0, 10.0, 156.0, 140.0],
+            opening: [24.0, 24.0, 128.0, 112.0],
+            led: Some([178.0, 18.0, 48.0, 22.0]),
+            knobs: &[],
+        },
+        Shape::Compact => Geometry {
+            body: [200.0, 130.0, 170.0],
+            door: [8.0, 8.0, 130.0, 114.0],
+            opening: [20.0, 20.0, 106.0, 90.0],
+            led: Some([148.0, 14.0, 40.0, 40.0 * 22.0 / 48.0]),
+            knobs: &[],
+        },
+        Shape::Oven => Geometry {
+            body: [248.0, 176.0, 216.0],
+            door: [10.0, 10.0, 150.0, 156.0],
+            opening: [24.0, 24.0, 122.0, 128.0],
+            led: Some([172.0, 18.0, 62.0, 62.0 * 22.0 / 48.0]),
+            knobs: &[],
+        },
+        Shape::Dial => Geometry {
+            body: [230.0, 150.0, 200.0],
+            door: [10.0, 10.0, 146.0, 130.0],
+            opening: [22.0, 22.0, 122.0, 106.0],
+            led: None,
+            knobs: &[[192.0, 50.0, 15.0], [192.0, 100.0, 15.0]],
+        },
+    }
+}
+
+/// Where the faces of `shape` are on their sheets: front, back, right
+/// side, left side, top, bottom, door outside and door inside (left, top,
+/// width, height in SVG units). The doors of the standard shape are on
+/// [`DOOR_SVG`]; those of the others on their body sheet, laid out as
+/// `microwave-<shape>.svg` is: the front, back and right side in a row,
+/// the left side, top and bottom below, and the doors below them.
+fn sheet_rects(shape: Shape) -> [[f32; 4]; 8] {
+    if shape == Shape::Standard {
+        return [
+            [0.0, 0.0, 240.0, 160.0],
+            [250.0, 0.0, 240.0, 160.0],
+            [500.0, 0.0, 210.0, 160.0],
+            [0.0, 220.0, 210.0, 160.0],
+            [220.0, 220.0, 240.0, 210.0],
+            [470.0, 220.0, 240.0, 210.0],
+            [0.0, 0.0, 156.0, 140.0],
+            [160.0, 0.0, 156.0, 140.0],
+        ];
+    }
+    let g = geometry(shape);
+    let [w, h, d] = g.body;
+    let [_, _, dw, dh] = g.door;
+    let y2 = h + 10.0;
+    let y3 = y2 + h.max(d) + 10.0;
+    [
+        [0.0, 0.0, w, h],
+        [w + 10.0, 0.0, w, h],
+        [2.0 * w + 20.0, 0.0, d, h],
+        [0.0, y2, d, h],
+        [d + 10.0, y2, w, d],
+        [d + w + 20.0, y2, w, d],
+        [0.0, y3, dw, dh],
+        [dw + 10.0, y3, dw, dh],
+    ]
+}
+
+/// Where the dial face and the dial side are on the dial sheet.
+fn knob_rects() -> [[f32; 4]; 2] {
+    let [_, y3, dw, _] = sheet_rects(Shape::Dial)[6];
+    [
+        [2.0 * dw + 20.0, y3, 32.0, 32.0],
+        [2.0 * dw + 62.0, y3, 8.0, 8.0],
+    ]
+}
+
+/// Depth of a dial in front of the front face, in model units.
+const KNOB_DEPTH: f32 = 0.035;
+/// Segments around a dial.
+const KNOB_SEGMENTS: usize = 24;
 /// Texels per SVG unit of the body and door faces (512 per model unit).
 const TEXELS_PER_SVG: f32 = 3.2;
 /// Texels per SVG unit of the left side, the top and the bottom.
@@ -82,8 +214,9 @@ const fn digit_rects(x0: f32) -> [[f32; 4]; 7] {
 /// Left edges of the four digits on the LED image.
 const DIGIT_X: [f32; clock::DIGITS as usize] = [3.0, 13.0, 27.0, 37.0];
 
-/// Size of the LED image in its SVG units: the LED window shows all of it.
-pub const LED_SIZE: [f32; 2] = [LED_RECT[2], LED_RECT[3]];
+/// Size of the LED image in its SVG units: the LED window shows all of it,
+/// scaled to the LED rectangle of each shape.
+pub const LED_SIZE: [f32; 2] = [48.0, 22.0];
 /// Color of a lit LED segment (8-bit RGB; the same as the unlit segments of
 /// `microwave-led.svg`, which are drawn at 8% opacity).
 pub const LED_LIT_RGB: [u8; 3] = [0x5e, 0xe7, 0xdf];
@@ -161,8 +294,9 @@ pub fn light_dir() -> Vec3 {
 /// An SVG document that holds face images.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sheet {
-    /// The body of a color, below [`BODY_COLORS`].
-    Body(u8),
+    /// The body of a shape (and the doors of the shapes but the standard).
+    Body(Shape),
+    /// The door of the standard shape.
     Door,
     Interior,
     Led,
@@ -172,7 +306,7 @@ pub enum Sheet {
 impl Sheet {
     pub fn svg(self) -> &'static str {
         match self {
-            Sheet::Body(color) => BODY_SVGS[usize::from(color) % BODY_SVGS.len()],
+            Sheet::Body(shape) => BODY_SVGS[shape_index(shape)],
             Sheet::Door => DOOR_SVG,
             Sheet::Interior => INTERIOR_SVG,
             Sheet::Led => LED_SVG,
@@ -181,10 +315,21 @@ impl Sheet {
     }
 }
 
+/// Position of `shape` in [`Shape::ALL`].
+pub fn shape_index(shape: Shape) -> usize {
+    match shape {
+        Shape::Standard => 0,
+        Shape::Compact => 1,
+        Shape::Oven => 2,
+        Shape::Dial => 3,
+    }
+}
+
 /// Every sheet, each once.
 pub fn sheets() -> Vec<Sheet> {
-    (0..BODY_COLORS)
+    Shape::ALL
         .map(Sheet::Body)
+        .into_iter()
         .chain([Sheet::Door, Sheet::Interior, Sheet::Led, Sheet::Food])
         .collect()
 }
@@ -203,20 +348,23 @@ pub struct FaceImage {
 /// The face images of the atlas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Face {
-    Front(u8),
-    Back(u8),
+    Front(Shape),
+    Back(Shape),
     /// The right side.
-    Side(u8),
+    Side(Shape),
     /// The left side.
-    Left(u8),
-    Top(u8),
-    Bottom(u8),
-    DoorOuter,
-    DoorInner,
+    Left(Shape),
+    Top(Shape),
+    Bottom(Shape),
+    DoorOuter(Shape),
+    DoorInner(Shape),
     DoorEdge,
     Cavity,
     Turntable,
     Led,
+    /// The face and the side of a dial of the dial shape.
+    Knob,
+    KnobSide,
     /// The boxed meal: the top seen through the lid, the four sides and the
     /// bottom.
     BentoTop,
@@ -255,30 +403,55 @@ pub const FOOD_FACES: [Face; 13] = [
     Face::BunBottom,
 ];
 
+/// The faces of one shape, in the order of [`sheet_rects`].
+const SHAPE_FACES: [fn(Shape) -> Face; 8] = [
+    Face::Front,
+    Face::Back,
+    Face::Side,
+    Face::Left,
+    Face::Top,
+    Face::Bottom,
+    Face::DoorOuter,
+    Face::DoorInner,
+];
+
+/// The faces shared by every shape, in the order of [`Face::all`].
+const SHARED_FACES: [Face; 6] = [
+    Face::DoorEdge,
+    Face::Cavity,
+    Face::Turntable,
+    Face::Led,
+    Face::Knob,
+    Face::KnobSide,
+];
+
 /// Number of face images.
 #[cfg(test)]
-pub const FACE_COUNT: usize = 6 * BODY_COLORS as usize + 6 + FOOD_FACES.len();
+pub const FACE_COUNT: usize =
+    SHAPE_FACES.len() * Shape::ALL.len() + SHARED_FACES.len() + FOOD_FACES.len();
+
+/// Whether a face shows the body color (ADR-0033): the six faces of the
+/// body box of every shape.
+pub fn is_tinted(face: Face) -> bool {
+    matches!(
+        face,
+        Face::Front(_)
+            | Face::Back(_)
+            | Face::Side(_)
+            | Face::Left(_)
+            | Face::Top(_)
+            | Face::Bottom(_)
+    )
+}
 
 impl Face {
-    /// Every face, in the order of [`Face::index`].
+    /// Every face, in the order of [`Face::index`]: the faces of each shape,
+    /// shape after shape, then the shared faces and the food.
     pub fn all() -> Vec<Face> {
-        let colors = 0..BODY_COLORS;
-        colors
-            .clone()
-            .map(Face::Front)
-            .chain(colors.clone().map(Face::Back))
-            .chain(colors.clone().map(Face::Side))
-            .chain(colors.clone().map(Face::Left))
-            .chain(colors.clone().map(Face::Top))
-            .chain(colors.map(Face::Bottom))
-            .chain([
-                Face::DoorOuter,
-                Face::DoorInner,
-                Face::DoorEdge,
-                Face::Cavity,
-                Face::Turntable,
-                Face::Led,
-            ])
+        Shape::ALL
+            .into_iter()
+            .flat_map(|shape| SHAPE_FACES.map(|face| face(shape)))
+            .chain(SHARED_FACES)
             .chain(FOOD_FACES)
             .collect()
     }
@@ -294,68 +467,74 @@ impl Face {
         }
     }
 
+    /// The shape of a face of one shape, and its position in [`SHAPE_FACES`].
+    fn of_shape(self) -> Option<(Shape, usize)> {
+        let (shape, k) = match self {
+            Face::Front(s) => (s, 0),
+            Face::Back(s) => (s, 1),
+            Face::Side(s) => (s, 2),
+            Face::Left(s) => (s, 3),
+            Face::Top(s) => (s, 4),
+            Face::Bottom(s) => (s, 5),
+            Face::DoorOuter(s) => (s, 6),
+            Face::DoorInner(s) => (s, 7),
+            _ => return None,
+        };
+        Some((shape, k))
+    }
+
     /// Position in [`Face::all`] and in the atlas cells.
     pub fn index(self) -> usize {
-        let colors = usize::from(BODY_COLORS);
-        let color = |c: u8| usize::from(c) % colors;
-        match self {
-            Face::Front(c) => color(c),
-            Face::Back(c) => colors + color(c),
-            Face::Side(c) => 2 * colors + color(c),
-            Face::Left(c) => 3 * colors + color(c),
-            Face::Top(c) => 4 * colors + color(c),
-            Face::Bottom(c) => 5 * colors + color(c),
-            Face::DoorOuter => 6 * colors,
-            Face::DoorInner => 6 * colors + 1,
-            Face::DoorEdge => 6 * colors + 2,
-            Face::Cavity => 6 * colors + 3,
-            Face::Turntable => 6 * colors + 4,
-            Face::Led => 6 * colors + 5,
-            food => {
-                let k = FOOD_FACES.iter().position(|&f| f == food);
-                6 * colors + 6 + k.expect("every other face is food")
-            }
+        let shaped = SHAPE_FACES.len() * Shape::ALL.len();
+        if let Some((shape, k)) = self.of_shape() {
+            return SHAPE_FACES.len() * shape_index(shape) + k;
         }
+        if let Some(k) = SHARED_FACES.iter().position(|&f| f == self) {
+            return shaped + k;
+        }
+        let k = FOOD_FACES.iter().position(|&f| f == self);
+        shaped + SHARED_FACES.len() + k.expect("every other face is food")
     }
 
     /// Where the image is on its sheet and how large it is rasterized.
     /// The positions are those of the comments in the SVG files.
     pub fn image(self) -> FaceImage {
-        let body = |color: u8, rect: [f32; 4], width: u32, height: u32| FaceImage {
-            sheet: Sheet::Body(color),
-            rect,
-            width,
-            height,
-        };
         let px = |units: f32| (units * TEXELS_PER_SVG).round() as u32;
         let low = |units: f32| (units * LOW_TEXELS_PER_SVG).round() as u32;
-        let [bw, bh, bd] = BODY_SVG;
-        let [_, _, dw, dh] = DOOR_RECT;
-        let [_, _, lw, lh] = LED_RECT;
-        let other = |sheet: Sheet, rect: [f32; 4], width: u32, height: u32| FaceImage {
+        let [lw, lh] = LED_SIZE;
+        let image = |sheet: Sheet, rect: [f32; 4], width: u32, height: u32| FaceImage {
             sheet,
             rect,
             width,
             height,
         };
+        if let Some((shape, k)) = self.of_shape() {
+            let rect = sheet_rects(shape)[k];
+            let [_, _, w, h] = rect;
+            let sheet = match (shape, k) {
+                (Shape::Standard, 6 | 7) => Sheet::Door,
+                _ => Sheet::Body(shape),
+            };
+            // The left side, the top and the bottom have little detail.
+            return if (3..=5).contains(&k) {
+                image(sheet, rect, low(w), low(h))
+            } else {
+                image(sheet, rect, px(w), px(h))
+            };
+        }
+        let [knob, knob_side] = knob_rects();
         match self {
-            Face::Front(c) => body(c, [0.0, 0.0, bw, bh], px(bw), px(bh)),
-            Face::Back(c) => body(c, [250.0, 0.0, bw, bh], px(bw), px(bh)),
-            Face::Side(c) => body(c, [500.0, 0.0, bd, bh], px(bd), px(bh)),
-            Face::Left(c) => body(c, [0.0, 220.0, bd, bh], low(bd), low(bh)),
-            Face::Top(c) => body(c, [220.0, 220.0, bw, bd], low(bw), low(bd)),
-            Face::Bottom(c) => body(c, [470.0, 220.0, bw, bd], low(bw), low(bd)),
-            Face::DoorOuter => other(Sheet::Door, [0.0, 0.0, dw, dh], px(dw), px(dh)),
-            Face::DoorInner => other(Sheet::Door, [160.0, 0.0, dw, dh], px(dw), px(dh)),
-            Face::DoorEdge => other(Sheet::Door, [320.0, 0.0, 10.0, 10.0], 16, 16),
-            Face::Cavity => other(Sheet::Interior, [0.0, 0.0, 128.0, 128.0], 128, 128),
-            Face::Turntable => other(Sheet::Interior, [140.0, 0.0, 256.0, 256.0], 256, 256),
-            Face::Led => other(
+            Face::DoorEdge => image(Sheet::Door, [320.0, 0.0, 10.0, 10.0], 16, 16),
+            Face::Cavity => image(Sheet::Interior, [0.0, 0.0, 128.0, 128.0], 128, 128),
+            Face::Turntable => image(Sheet::Interior, [140.0, 0.0, 256.0, 256.0], 256, 256),
+            Face::Led => image(
                 Sheet::Led,
                 [0.0, 0.0, lw, lh],
                 (lw * LED_TEXELS_PER_SVG) as u32,
                 (lh * LED_TEXELS_PER_SVG) as u32,
             ),
+            Face::Knob => image(Sheet::Body(Shape::Dial), knob, px(32.0), px(32.0)),
+            Face::KnobSide => image(Sheet::Body(Shape::Dial), knob_side, 16, 16),
             // One SVG unit of the food sheet is one pixel (plan 0005, D-17).
             food => {
                 let rect = match food {
@@ -373,7 +552,7 @@ impl Face {
                     Face::BunTop => [266.0, 478.0, 128.0, 128.0],
                     _ => [404.0, 478.0, 64.0, 64.0],
                 };
-                other(Sheet::Food, rect, rect[2] as u32, rect[3] as u32)
+                image(Sheet::Food, rect, rect[2] as u32, rect[3] as u32)
             }
         }
     }
@@ -411,9 +590,15 @@ pub struct Vertex {
     pub uv: [f32; 2],
     /// Brightness of an unlit part, or 0 for a part lit by the scene light.
     pub emissive: f32,
-    /// 1 on the LED window, whose lit segments the shader draws; 0 elsewhere.
-    pub led: u32,
+    /// [`FLAG_LED`] on the LED window, whose lit segments the shader
+    /// draws; [`FLAG_TINT`] on the faces that show the body color.
+    pub flags: u32,
 }
+
+/// The vertex is on the LED window.
+pub const FLAG_LED: u32 = 1;
+/// The vertex is on a face that shows the body color (ADR-0033).
+pub const FLAG_TINT: u32 = 2;
 
 /// Bytes of one [`Vertex`] in the vertex buffer (nine `f32` and a `u32`).
 pub const VERTEX_BYTES: u64 = 40;
@@ -430,7 +615,7 @@ impl Vertex {
         {
             out.extend_from_slice(&v.to_ne_bytes());
         }
-        out.extend_from_slice(&self.led.to_ne_bytes());
+        out.extend_from_slice(&self.flags.to_ne_bytes());
     }
 }
 
@@ -439,10 +624,10 @@ impl Vertex {
 pub struct Meshes {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
-    /// The body of each color, in the order of [`BODY_SVGS`].
-    pub body: [Range<u32>; BODY_COLORS as usize],
-    /// The door in hinge coordinates (see [`matrices`]).
-    pub door: Range<u32>,
+    /// The body of each shape, in the order of [`Shape::ALL`].
+    pub body: [Range<u32>; Shape::ALL.len()],
+    /// The door of each shape in hinge coordinates (see [`matrices`]).
+    pub door: [Range<u32>; Shape::ALL.len()],
     /// The turntable: a disc of radius 1 facing +y.
     pub turntable: Range<u32>,
     /// The food, in the order of [`Food::ALL`], centered on the origin like
@@ -450,37 +635,39 @@ pub struct Meshes {
     pub food: [Range<u32>; Food::ALL.len()],
 }
 
-/// Half extents of the body in model units.
-fn half_extents() -> Vec3 {
-    let [w, h, d] = BODY_SVG;
+/// Half extents of the body of `shape` in model units.
+fn half_extents(shape: Shape) -> Vec3 {
+    let [w, h, d] = geometry(shape).body;
     Vec3::new(w, h, d).scale(0.5 / SVG_PER_UNIT)
 }
 
-/// A point of the front image (SVG units, y down) on the front plane.
-fn front_point(sx: f32, sy: f32) -> (f32, f32) {
-    let e = half_extents();
+/// A point of the front image of `shape` (SVG units, y down) on the front
+/// plane.
+fn front_point(shape: Shape, sx: f32, sy: f32) -> (f32, f32) {
+    let e = half_extents(shape);
     (-e.x + sx / SVG_PER_UNIT, e.y - sy / SVG_PER_UNIT)
 }
 
-/// The hinge axis of the door: x and z of the vertical line.
-fn hinge() -> Vec3 {
-    let (x, _) = front_point(DOOR_RECT[0], 0.0);
-    let (_, y) = front_point(0.0, DOOR_RECT[1] + DOOR_RECT[3] / 2.0);
-    Vec3::new(x, y, half_extents().z)
+/// The hinge axis of the door of `shape`: x and z of the vertical line.
+fn hinge(shape: Shape) -> Vec3 {
+    let [dx, dy, _, dh] = geometry(shape).door;
+    let (x, _) = front_point(shape, dx, 0.0);
+    let (_, y) = front_point(shape, 0.0, dy + dh / 2.0);
+    Vec3::new(x, y, half_extents(shape).z)
 }
 
-/// The cavity: x0, y0 (bottom), x1, y1 (top), front z, back z.
-fn cavity_box() -> (f32, f32, f32, f32, f32, f32) {
-    let [ox, oy, ow, oh] = OPENING_RECT;
-    let (x0, y1) = front_point(ox, oy);
-    let (x1, y0) = front_point(ox + ow, oy + oh);
-    let e = half_extents();
+/// The cavity of `shape`: x0, y0 (bottom), x1, y1 (top), front z, back z.
+fn cavity_box(shape: Shape) -> (f32, f32, f32, f32, f32, f32) {
+    let [ox, oy, ow, oh] = geometry(shape).opening;
+    let (x0, y1) = front_point(shape, ox, oy);
+    let (x1, y0) = front_point(shape, ox + ow, oy + oh);
+    let e = half_extents(shape);
     (x0, y0, x1, y1, e.z, -e.z + CAVITY_BACK_WALL)
 }
 
-/// Center of the turntable in body coordinates, and its radius.
-fn turntable_place() -> (Vec3, f32) {
-    let (x0, y0, x1, _, zf, zb) = cavity_box();
+/// Center of the turntable of `shape` in body coordinates, and its radius.
+fn turntable_place(shape: Shape) -> (Vec3, f32) {
+    let (x0, y0, x1, _, zf, zb) = cavity_box(shape);
     let center = Vec3::new((x0 + x1) / 2.0, y0 + 0.03, (zf + zb) / 2.0);
     let radius = (x1 - x0).min(zf - zb) / 2.0 * 0.85;
     (center, radius)
@@ -489,6 +676,9 @@ fn turntable_place() -> (Vec3, f32) {
 struct Builder {
     vertices: Vec<Vertex>,
     indices: Vec<u32>,
+    /// The flags of the vertices added by [`Builder::corners`] and
+    /// [`Builder::vertex`].
+    flags: u32,
 }
 
 impl Builder {
@@ -516,7 +706,7 @@ impl Builder {
                 normal: [normal.x, normal.y, normal.z],
                 uv,
                 emissive,
-                led: 0,
+                flags: self.flags,
             });
         }
         self.indices
@@ -564,7 +754,7 @@ impl Builder {
             normal: [n.x, n.y, n.z],
             uv: p.uv,
             emissive: 0.0,
-            led: 0,
+            flags: self.flags,
         });
         (self.vertices.len() - 1) as u32
     }
@@ -703,15 +893,18 @@ pub fn build(uvs: &[UvRect]) -> Meshes {
     let mut b = Builder {
         vertices: Vec::new(),
         indices: Vec::new(),
+        flags: 0,
     };
-    let body = std::array::from_fn(|color| {
+    let body = Shape::ALL.map(|shape| {
         let start = b.mark();
-        body(&mut b, uvs, color as u8);
+        body(&mut b, uvs, shape);
         start..b.mark()
     });
-    let start = b.mark();
-    door(&mut b, uvs);
-    let door = start..b.mark();
+    let door = Shape::ALL.map(|shape| {
+        let start = b.mark();
+        door(&mut b, uvs, shape);
+        start..b.mark()
+    });
     let start = b.mark();
     turntable(&mut b, uvs[Face::Turntable.index()]);
     let turntable = start..b.mark();
@@ -734,49 +927,56 @@ const X: Vec3 = Vec3::new(1.0, 0.0, 0.0);
 const Y: Vec3 = Vec3::new(0.0, 1.0, 0.0);
 const Z: Vec3 = Vec3::new(0.0, 0.0, 1.0);
 
-fn body(b: &mut Builder, uvs: &[UvRect], color: u8) {
+fn body(b: &mut Builder, uvs: &[UvRect], shape: Shape) {
     let uv = |face: Face| uvs[face.index()];
-    let e = half_extents();
+    let g = geometry(shape);
+    let e = half_extents(shape);
     // Every face of the box is cut where the opening of the front is, so
     // that neighboring faces share all their edge vertices (no T-junctions,
     // which can leave one-pixel cracks).
-    let (x0, y0, x1, y1, zf, zb) = cavity_box();
+    let (x0, y0, x1, y1, zf, zb) = cavity_box(shape);
     let xs = [-e.x, x0, x1, e.x];
     let ys = [-e.y, y0, y1, e.y];
     let back_xs = [e.x, x1, x0, -e.x];
     let (front_zs, back_zs) = ([e.z, -e.z], [-e.z, e.z]);
+    // The faces of the box show the body color.
+    b.flags = FLAG_TINT;
     // The front, without its middle quad (the opening).
-    let front = uv(Face::Front(color));
+    let front = uv(Face::Front(shape));
     b.grid(&xs, &ys, |x, y| Vec3::new(x, y, e.z), front, Some((1, 1)));
     // The back, seen from behind; the right side, its left edge at the front.
-    let back = uv(Face::Back(color));
+    let back = uv(Face::Back(shape));
     b.grid(&back_xs, &ys, |x, y| Vec3::new(x, y, -e.z), back, None);
-    let side = uv(Face::Side(color));
+    let side = uv(Face::Side(shape));
     b.grid(&front_zs, &ys, |z, y| Vec3::new(e.x, y, z), side, None);
     // The left side, its right edge at the front; the top, its bottom edge at
     // the front; the bottom (seen from below), its top edge at the front.
-    let left = uv(Face::Left(color));
+    let left = uv(Face::Left(shape));
     b.grid(&back_zs, &ys, |z, y| Vec3::new(-e.x, y, z), left, None);
-    let top = uv(Face::Top(color));
+    let top = uv(Face::Top(shape));
     b.grid(&xs, &front_zs, |x, z| Vec3::new(x, e.y, z), top, None);
-    let bottom = uv(Face::Bottom(color));
+    let bottom = uv(Face::Bottom(shape));
     b.grid(&xs, &back_zs, |x, z| Vec3::new(x, -e.y, z), bottom, None);
+    b.flags = 0;
 
-    // The LED window, unlit, just in front of the panel.
-    let [lx, ly, lw, lh] = LED_RECT;
-    let (lx0, ly1) = front_point(lx, ly);
-    let (lx1, ly0) = front_point(lx + lw, ly + lh);
-    b.quad(
-        Vec3::new(lx0, ly0, e.z + LED_OFFSET),
-        X.scale(lx1 - lx0),
-        Y.scale(ly1 - ly0),
-        uv(Face::Led),
-        EMIT_LED,
-    );
-    // The shader lights its segments from the clock mask.
-    let last = b.vertices.len() - 4;
-    for v in &mut b.vertices[last..] {
-        v.led = 1;
+    // The LED window, unlit, just in front of the panel. The shader lights
+    // its segments from the clock mask.
+    if let Some([lx, ly, lw, lh]) = g.led {
+        let (lx0, ly1) = front_point(shape, lx, ly);
+        let (lx1, ly0) = front_point(shape, lx + lw, ly + lh);
+        b.flags = FLAG_LED;
+        b.quad(
+            Vec3::new(lx0, ly0, e.z + LED_OFFSET),
+            X.scale(lx1 - lx0),
+            Y.scale(ly1 - ly0),
+            uv(Face::Led),
+            EMIT_LED,
+        );
+        b.flags = 0;
+    }
+    for &[cx, cy, r] in g.knobs {
+        let (x, y) = front_point(shape, cx, cy);
+        knob(b, uvs, Vec3::new(x, y, e.z), r / SVG_PER_UNIT);
     }
 
     // The cavity, with its faces turned inward. Its front edges are the
@@ -811,11 +1011,74 @@ fn body(b: &mut Builder, uvs: &[UvRect], color: u8) {
     }
 }
 
-/// The door in hinge coordinates: the hinge axis is the y axis, the closed
-/// door lies in x 0..width, z 0..thickness, centered on y = 0.
-fn door(b: &mut Builder, uvs: &[UvRect]) {
+/// A dial: a short cylinder of radius `r` standing on the front face at
+/// `base`, its face toward +z. Lit by the scene light, not tinted.
+fn knob(b: &mut Builder, uvs: &[UvRect], base: Vec3, r: f32) {
+    let (face, side) = (uvs[Face::Knob.index()], uvs[Face::KnobSide.index()]);
+    let side_uv = [(side.u0 + side.u1) / 2.0, (side.v0 + side.v1) / 2.0];
+    let front = base + Z.scale(KNOB_DEPTH);
+    let n = KNOB_SEGMENTS;
+    // The rim: point i at the angle TAU * i / n from +x toward +y.
+    let rim: Vec<(f32, f32)> = (0..n)
+        .map(|i| (TAU * i as f32 / n as f32).sin_cos())
+        .map(|(s, c)| (c, s))
+        .collect();
+    let mut push = |pos: Vec3, normal: Vec3, uv: [f32; 2]| {
+        b.vertices.push(Vertex {
+            pos: [pos.x, pos.y, pos.z],
+            normal: [normal.x, normal.y, normal.z],
+            uv,
+            emissive: 0.0,
+            flags: 0,
+        });
+        (b.vertices.len() - 1) as u32
+    };
+    // The side, facing out.
+    let mut side_quads = Vec::new();
+    for i in 0..n {
+        let (c0, s0) = rim[i];
+        let (c1, s1) = rim[(i + 1) % n];
+        let out = Vec3::new(c0 + c1, s0 + s1, 0.0).normalized();
+        let at = |c: f32, s: f32, z: Vec3| z + Vec3::new(c * r, s * r, 0.0);
+        let q = [
+            push(at(c0, s0, base), out, side_uv),
+            push(at(c1, s1, base), out, side_uv),
+            push(at(c1, s1, front), out, side_uv),
+            push(at(c0, s0, front), out, side_uv),
+        ];
+        side_quads.push(q);
+    }
+    // The face: a fan with the image upright (image up is +y).
+    let at = |fu: f32, fv: f32| {
+        [
+            face.u0 + (face.u1 - face.u0) * fu,
+            face.v0 + (face.v1 - face.v0) * fv,
+        ]
+    };
+    let center = push(front, Z, at(0.5, 0.5));
+    let ring: Vec<u32> = rim
+        .iter()
+        .map(|&(c, s)| {
+            push(
+                front + Vec3::new(c * r, s * r, 0.0),
+                Z,
+                at(0.5 + 0.5 * c, 0.5 - 0.5 * s),
+            )
+        })
+        .collect();
+    for [a, bb, c, d] in side_quads {
+        b.indices.extend([a, bb, c, a, c, d]);
+    }
+    for i in 0..n {
+        b.indices.extend([center, ring[i], ring[(i + 1) % n]]);
+    }
+}
+
+/// The door of `shape` in hinge coordinates: the hinge axis is the y axis,
+/// the closed door lies in x 0..width, z 0..thickness, centered on y = 0.
+fn door(b: &mut Builder, uvs: &[UvRect], shape: Shape) {
     let uv = |face: Face| uvs[face.index()];
-    let [_, _, dw, dh] = DOOR_RECT;
+    let [_, _, dw, dh] = geometry(shape).door;
     let (w, h, th) = (dw / SVG_PER_UNIT, dh / SVG_PER_UNIT, DOOR_THICKNESS);
     let hh = h / 2.0;
     let edge = uv(Face::DoorEdge);
@@ -823,14 +1086,14 @@ fn door(b: &mut Builder, uvs: &[UvRect]) {
         Vec3::new(0.0, -hh, th),
         X.scale(w),
         Y.scale(h),
-        uv(Face::DoorOuter),
+        uv(Face::DoorOuter(shape)),
         0.0,
     );
     b.quad(
         Vec3::new(w, -hh, 0.0),
         X.scale(-w),
         Y.scale(h),
-        uv(Face::DoorInner),
+        uv(Face::DoorInner(shape)),
         0.0,
     );
     b.quad(Vec3::new(0.0, -hh, 0.0), Z.scale(th), Y.scale(h), edge, 0.0);
@@ -848,7 +1111,7 @@ fn turntable(b: &mut Builder, uv: UvRect) {
         normal: [0.0, 1.0, 0.0],
         uv,
         emissive: EMIT_TURNTABLE,
-        led: 0,
+        flags: 0,
     };
     b.vertices.push(vertex([0.0, 0.0, 0.0], at(0.5, 0.5)));
     for i in 0..TURNTABLE_SEGMENTS {
@@ -987,8 +1250,10 @@ pub fn matrices(flyer: &FlyerInstance) -> [Mat4; 3] {
         * flyer.orientation.normalized().to_mat4()
         * Mat4::uniform_scale(flyer.scale);
     // Negative about y swings the free edge toward +z (out of the front).
-    let door = body * Mat4::translation(hinge()) * Quat::rotation_y(-flyer.door_angle).to_mat4();
-    let (center, radius) = turntable_place();
+    let door = body
+        * Mat4::translation(hinge(flyer.shape))
+        * Quat::rotation_y(-flyer.door_angle).to_mat4();
+    let (center, radius) = turntable_place(flyer.shape);
     let turntable = body
         * Mat4::translation(center)
         * Quat::rotation_y(TAU * flyer.turntable_phase).to_mat4()
@@ -997,16 +1262,26 @@ pub fn matrices(flyer: &FlyerInstance) -> [Mat4; 3] {
 }
 
 /// Bytes of one flyer in the instance buffer: three instances (the body,
-/// the door and the turntable), each a model matrix and the LED mask.
-pub const INSTANCE_BYTES: u64 = 3 * (64 + 4);
+/// the door and the turntable), each a model matrix, the LED mask and the
+/// body color.
+pub const INSTANCE_BYTES: u64 = 3 * (64 + 4 + 4);
+
+/// The body color of `flyer` as the shader unpacks it (`unpack4x8unorm`):
+/// red in the lowest byte, then green and blue, and an opaque alpha.
+pub fn packed_tint(flyer: &FlyerInstance) -> u32 {
+    let [r, g, b] = TINTS[usize::from(flyer.color) % TINTS.len()];
+    u32::from_le_bytes([r, g, b, 255])
+}
 
 /// Appends the model matrices of `flyer`, column by column, each followed
-/// by the lit segments of its LED display (plan 0010, T-06). `clock` is the
-/// mask of the local time (`core::clock::led_mask`), shown by the
-/// microwaves whose display is the clock. Only the LED window of the body
-/// uses the mask; the door and the turntable carry it to keep one layout.
+/// by the lit segments of its LED display (plan 0010, T-06) and its body
+/// color (ADR-0033). `clock` is the mask of the local time
+/// (`core::clock::led_mask`), shown by the microwaves whose display is the
+/// clock. Only the LED window uses the mask and only the faces of the body
+/// box use the color; the other instances carry them to keep one layout.
 pub fn write_instance(flyer: &FlyerInstance, clock: u32, out: &mut Vec<u8>) {
     let led = flyer.led.mask(clock);
+    let tint = packed_tint(flyer);
     for m in matrices(flyer) {
         for column in m.0 {
             for v in column {
@@ -1014,6 +1289,7 @@ pub fn write_instance(flyer: &FlyerInstance, clock: u32, out: &mut Vec<u8>) {
             }
         }
         out.extend_from_slice(&led.to_ne_bytes());
+        out.extend_from_slice(&tint.to_ne_bytes());
     }
 }
 
@@ -1032,7 +1308,9 @@ pub fn glass_order(flyers: &[FlyerInstance]) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use flying_microwave_core::clock::Led;
-    use flying_microwave_core::flight::{BODY_SIZE, BOUNDING_RADIUS, Food, Kind, door_angle};
+    use flying_microwave_core::flight::{
+        BODY_SIZE, BOUNDING_RADIUS, Food, Kind, Shape, door_angle,
+    };
 
     use super::*;
 
@@ -1056,6 +1334,7 @@ mod tests {
             door_angle,
             turntable_phase: 0.0,
             color: 0,
+            shape: Shape::Standard,
             kind: Kind::Microwave,
             led: Led::Off,
         }
@@ -1083,7 +1362,7 @@ mod tests {
 
     #[test]
     fn body_matches_the_flight_body_size() {
-        let e = half_extents().scale(2.0);
+        let e = half_extents(Shape::Standard).scale(2.0);
         assert!((e - BODY_SIZE).length() < 1e-6, "{e:?} != {BODY_SIZE:?}");
     }
 
@@ -1135,17 +1414,107 @@ mod tests {
         }
     }
 
+    /// The sheets of the four colors of the standard shape, kept for the
+    /// banner and the icon (`scripts/icon/make_art.py`); the product draws
+    /// the silver one with the colors of [`TINTS`].
+    const COLOR_SVGS: [&str; 4] = [
+        include_str!("../../../assets/sprites/microwave-body-silver.svg"),
+        include_str!("../../../assets/sprites/microwave-body-graphite.svg"),
+        include_str!("../../../assets/sprites/microwave-body-white.svg"),
+        include_str!("../../../assets/sprites/microwave-body-mint.svg"),
+    ];
+
     #[test]
-    fn body_sheets_differ_only_in_color() {
+    fn color_sheets_differ_only_in_color() {
         let strip = |svg: &str| {
             svg.lines()
                 .filter(|l| !l.contains("stop-color") && !l.contains("<!--"))
                 .collect::<Vec<_>>()
                 .join("\n")
         };
-        for svg in &BODY_SVGS[1..] {
-            assert_eq!(strip(svg), strip(BODY_SVGS[0]));
-            assert_ne!(*svg, BODY_SVGS[0]);
+        for svg in &COLOR_SVGS[1..] {
+            assert_eq!(strip(svg), strip(COLOR_SVGS[0]));
+            assert_ne!(*svg, COLOR_SVGS[0]);
+        }
+        assert_eq!(BODY_SVGS[0], COLOR_SVGS[0]);
+    }
+
+    /// The top and bottom colors of the body gradient of `svg`.
+    fn body_stops(svg: &str) -> [[u8; 3]; 2] {
+        let start = svg
+            .find(r#"<linearGradient id="body""#)
+            .expect("a body gradient");
+        let end = start + svg[start..].find("</linearGradient>").expect("closed");
+        let colors: Vec<[u8; 3]> = svg[start..end]
+            .split("stop-color=\"#")
+            .skip(1)
+            .map(|rest| {
+                let hex = |i: usize| u8::from_str_radix(&rest[i..i + 2], 16).expect("hex");
+                [hex(0), hex(2), hex(4)]
+            })
+            .collect();
+        [colors[0], colors[1]]
+    }
+
+    #[test]
+    fn tints_draw_the_gradients_of_the_color_sheets() {
+        // Plan 0013, E-8: a tint times the neutral gradient is near the
+        // gradient each color had (within 15 of 255 at the top and the
+        // bottom).
+        assert_eq!(
+            body_stops(NEUTRAL_GRADIENT),
+            [[255; 3], [NEUTRAL_BOTTOM; 3]]
+        );
+        let bottom = f32::from(NEUTRAL_BOTTOM) / 255.0;
+        for (svg, tint) in COLOR_SVGS.iter().zip(TINTS) {
+            let [top_color, bottom_color] = body_stops(svg);
+            for k in 0..3 {
+                let t = f32::from(tint[k]);
+                assert!((t - f32::from(top_color[k])).abs() <= 15.0, "{tint:?}");
+                assert!(
+                    (t * bottom - f32::from(bottom_color[k])).abs() <= 15.0,
+                    "{tint:?}"
+                );
+            }
+        }
+        assert_eq!(body_stops(BLACK_GRADIENT), [[0; 3]; 2]);
+    }
+
+    #[test]
+    fn body_gradient_is_replaced_and_nothing_else() {
+        for svg in BODY_SVGS {
+            assert_eq!(svg.matches(r#"<linearGradient id="body""#).count(), 1);
+            for gradient in [NEUTRAL_GRADIENT, BLACK_GRADIENT] {
+                let out = with_body_gradient(svg, gradient).expect("replaced");
+                assert_eq!(out.matches(gradient).count(), 1);
+                assert_eq!(
+                    out.matches("<linearGradient").count(),
+                    svg.matches("<linearGradient").count()
+                );
+                assert_eq!(out.replace(gradient, ""), {
+                    let start = svg.find(r#"<linearGradient id="body""#).expect("start");
+                    let end = start + svg[start..].find("</linearGradient>").expect("end") + 17;
+                    format!("{}{}", &svg[..start], &svg[end..])
+                });
+            }
+        }
+        assert!(with_body_gradient("<svg/>", NEUTRAL_GRADIENT).is_err());
+    }
+
+    #[test]
+    fn shape_sheets_name_their_faces_where_they_are() {
+        // The comments of the sheets of the new shapes give each face's size
+        // and position, as model.rs places them (assets/sprites/README.md).
+        for shape in [Shape::Compact, Shape::Oven, Shape::Dial] {
+            let svg = Sheet::Body(shape).svg();
+            let mut rects = sheet_rects(shape).to_vec();
+            if shape == Shape::Dial {
+                rects.extend(knob_rects());
+            }
+            for [x, y, w, h] in rects {
+                let note = format!("{w} x {h} at ({x}, {y})");
+                assert!(svg.contains(&note), "{shape:?}: {note}");
+            }
         }
     }
 
@@ -1172,7 +1541,12 @@ mod tests {
         // triangle's edge can leave one-pixel cracks when rasterized, which
         // show the background through the body without multisampling.
         let m = build(&unit_uvs());
-        let range = &m.body[0];
+        for range in &m.body {
+            assert_no_t_junctions(&m, range);
+        }
+    }
+
+    fn assert_no_t_junctions(m: &Meshes, range: &Range<u32>) {
         let tris: Vec<[Vec3; 3]> = m.indices[range.start as usize..range.end as usize]
             .chunks(3)
             .map(|t| {
@@ -1248,13 +1622,49 @@ mod tests {
             .collect();
         let m = build(&uvs);
         let led = Face::Led.index() as f32;
-        let marked: Vec<&Vertex> = m.vertices.iter().filter(|v| v.led != 0).collect();
-        // One quad per body color, with the LED image on it.
-        assert_eq!(marked.len(), 4 * usize::from(BODY_COLORS));
+        let marked: Vec<&Vertex> = m
+            .vertices
+            .iter()
+            .filter(|v| v.flags & FLAG_LED != 0)
+            .collect();
+        // One quad per shape with an LED, with the LED image on it.
+        let with_led = Shape::ALL
+            .iter()
+            .filter(|&&s| geometry(s).led.is_some())
+            .count();
+        assert_eq!(with_led, 3);
+        assert_eq!(marked.len(), 4 * with_led);
         for v in marked {
-            assert_eq!(v.led, 1);
+            assert_eq!(v.flags, FLAG_LED);
             assert!((led..=led + 1.0).contains(&v.uv[0]), "{v:?}");
             assert_eq!(v.emissive, EMIT_LED);
+        }
+    }
+
+    #[test]
+    fn only_the_faces_of_the_body_box_take_the_body_color() {
+        let uvs: Vec<UvRect> = (0..FACE_COUNT)
+            // Cells apart, so that no u is on two cells.
+            .map(|i| UvRect {
+                u0: 2.0 * i as f32,
+                v0: 0.0,
+                u1: 2.0 * i as f32 + 1.0,
+                v1: 1.0,
+            })
+            .collect();
+        let m = build(&uvs);
+        let tinted: Vec<f32> = Face::all()
+            .into_iter()
+            .filter(|&f| is_tinted(f))
+            .map(|f| 2.0 * f.index() as f32)
+            .collect();
+        assert_eq!(tinted.len(), 6 * Shape::ALL.len());
+        for v in &m.vertices {
+            let on_box = tinted.iter().any(|&c| (c..=c + 1.0).contains(&v.uv[0]));
+            assert_eq!(v.flags & FLAG_TINT != 0, on_box, "{v:?}");
+            if on_box {
+                assert_eq!((v.flags, v.emissive), (FLAG_TINT, 0.0), "{v:?}");
+            }
         }
     }
 
@@ -1285,7 +1695,7 @@ mod tests {
         let m = build(&unit_uvs());
         let mut ranges: Vec<Range<u32>> = m.body.to_vec();
         ranges.extend(m.food.iter().cloned());
-        ranges.push(m.door.clone());
+        ranges.extend(m.door.iter().cloned());
         ranges.push(m.turntable.clone());
         ranges.sort_by_key(|r| r.start);
         let mut next = 0;
@@ -1299,7 +1709,7 @@ mod tests {
     }
 
     #[test]
-    fn body_meshes_use_the_faces_of_their_color() {
+    fn body_and_door_meshes_use_the_faces_of_their_shape() {
         let uvs: Vec<UvRect> = (0..FACE_COUNT)
             .map(|i| UvRect {
                 u0: i as f32,
@@ -1309,26 +1719,67 @@ mod tests {
             })
             .collect();
         let m = build(&uvs);
-        for color in 0..BODY_COLORS {
-            let own = [
-                Face::Front(color),
-                Face::Back(color),
-                Face::Side(color),
-                Face::Left(color),
-                Face::Top(color),
-                Face::Bottom(color),
-                Face::Led,
+        for shape in Shape::ALL {
+            let mut own = vec![
+                Face::Front(shape),
+                Face::Back(shape),
+                Face::Side(shape),
+                Face::Left(shape),
+                Face::Top(shape),
+                Face::Bottom(shape),
                 Face::Cavity,
-            ]
-            .map(|f| f.index() as f32);
-            for v in vertices_of(&m, &m.body[usize::from(color)]) {
-                // Cell i spans u from i to i + 1.
+            ];
+            if geometry(shape).led.is_some() {
+                own.push(Face::Led);
+            }
+            if !geometry(shape).knobs.is_empty() {
+                own.extend([Face::Knob, Face::KnobSide]);
+            }
+            let door = [
+                Face::DoorOuter(shape),
+                Face::DoorInner(shape),
+                Face::DoorEdge,
+            ];
+            let i = shape_index(shape);
+            for (range, faces) in [(&m.body[i], own.as_slice()), (&m.door[i], &door[..])] {
+                let cells: Vec<f32> = faces.iter().map(|f| f.index() as f32).collect();
+                let mut used = vec![false; cells.len()];
+                for v in vertices_of(&m, range) {
+                    // Cell i spans u from i to i + 1.
+                    let k = cells.iter().position(|&c| (c..=c + 1.0).contains(&v.uv[0]));
+                    used[k.unwrap_or_else(|| panic!("{shape:?}: uv {:?}", v.uv))] = true;
+                }
+                assert!(used.iter().all(|&u| u), "{shape:?}: {faces:?} {used:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn shape_and_face_lists_agree() {
+        for (i, shape) in Shape::ALL.into_iter().enumerate() {
+            assert_eq!(shape_index(shape), i);
+            assert_eq!(Sheet::Body(shape).svg(), BODY_SVGS[i]);
+            // The LED keeps the proportions of its image.
+            if let Some([_, _, w, h]) = geometry(shape).led {
                 assert!(
-                    own.iter().any(|&c| (c..=c + 1.0).contains(&v.uv[0])),
-                    "color {color}: uv {:?}",
-                    v.uv
+                    (w / h - LED_SIZE[0] / LED_SIZE[1]).abs() < 1e-4,
+                    "{shape:?}"
                 );
             }
+            // The door and the opening lie on the front, the opening within
+            // the door.
+            let g = geometry(shape);
+            let [bw, bh, _] = g.body;
+            let [dx, dy, dw, dh] = g.door;
+            let [ox, oy, ow, oh] = g.opening;
+            assert!(
+                dx >= 0.0 && dy >= 0.0 && dx + dw <= bw && dy + dh <= bh,
+                "{shape:?}"
+            );
+            assert!(
+                ox > dx && oy > dy && ox + ow < dx + dw && oy + oh < dy + dh,
+                "{shape:?}"
+            );
         }
     }
 
@@ -1339,82 +1790,133 @@ mod tests {
         // D-12): the door at every angle up to the widest, its thickness
         // and the LED quad included.
         let m = build(&unit_uvs());
+        for shape in Shape::ALL {
+            let farthest = farthest_point(&m, shape);
+            assert!(farthest <= BOUNDING_RADIUS, "{shape:?}: {farthest}");
+            if shape == Shape::Standard {
+                // The open door reaches near the radius, so the radius is
+                // not loose.
+                assert!(farthest > 1.6, "{farthest}");
+            }
+        }
+    }
+
+    /// The farthest point of a microwave of `shape` from its center, at
+    /// every door angle.
+    fn farthest_point(m: &Meshes, shape: Shape) -> f32 {
         let mut farthest = 0.0f32;
         // The widest opening is where core::flight puts it (flap phase 0.5),
         // so the test follows a change of that angle.
         let widest = door_angle(0.5);
         assert!(widest >= door_angle(0.25) && widest > 1.0, "{widest}");
         for step in 0..=70 {
-            let f = flyer(widest * step as f32 / 70.0);
+            let mut f = flyer(widest * step as f32 / 70.0);
+            f.shape = shape;
             let [body, door, turntable] = matrices(&f);
-            let parts = m
-                .body
-                .iter()
-                .map(|r| (body, r))
-                .chain([(door, &m.door), (turntable, &m.turntable)]);
+            let i = shape_index(shape);
+            let parts = [
+                (body, &m.body[i]),
+                (door, &m.door[i]),
+                (turntable, &m.turntable),
+            ];
             for (matrix, range) in parts {
-                for v in vertices_of(&m, range) {
+                for v in vertices_of(m, range) {
                     farthest = farthest.max(point(&matrix, v).length());
                 }
             }
         }
-        assert!(farthest <= BOUNDING_RADIUS, "{farthest}");
-        // The open door reaches near the radius, so the radius is not loose.
-        assert!(farthest > 1.6, "{farthest}");
+        farthest
     }
 
     #[test]
     fn bounding_radius_scales_with_the_flyer() {
         let m = build(&unit_uvs());
-        let mut f = flyer(door_angle(0.5));
-        f.scale = 2.5;
-        f.orientation = Quat::from_axis_angle(Vec3::new(1.0, 2.0, 3.0).normalized(), 1.0);
-        f.position = Vec3::new(3.0, -1.0, -15.0);
-        let [_, door, _] = matrices(&f);
-        for v in vertices_of(&m, &m.door) {
-            let d = (point(&door, v) - f.position).length();
-            assert!(d <= BOUNDING_RADIUS * f.scale, "{d}");
+        for shape in Shape::ALL {
+            let mut f = flyer(door_angle(0.5));
+            f.shape = shape;
+            f.scale = 2.5;
+            f.orientation = Quat::from_axis_angle(Vec3::new(1.0, 2.0, 3.0).normalized(), 1.0);
+            f.position = Vec3::new(3.0, -1.0, -15.0);
+            let [_, door, _] = matrices(&f);
+            for v in vertices_of(&m, &m.door[shape_index(shape)]) {
+                let d = (point(&door, v) - f.position).length();
+                assert!(d <= BOUNDING_RADIUS * f.scale, "{shape:?}: {d}");
+            }
         }
     }
 
     #[test]
     fn closed_door_covers_the_front_and_hinge_stays_put() {
         let m = build(&unit_uvs());
-        let e = half_extents();
-        let closed = matrices(&flyer(0.0))[1];
-        for v in vertices_of(&m, &m.door) {
-            let p = point(&closed, v);
-            // In front of the front face, within its outline.
-            assert!(p.z >= e.z - 1e-6 && p.z <= e.z + DOOR_THICKNESS + 1e-6);
-            assert!(p.x.abs() <= e.x && p.y.abs() <= e.y, "{p:?}");
+        for shape in Shape::ALL {
+            let e = half_extents(shape);
+            let at = |angle: f32| {
+                let mut f = flyer(angle);
+                f.shape = shape;
+                matrices(&f)[1]
+            };
+            let closed = at(0.0);
+            for v in vertices_of(&m, &m.door[shape_index(shape)]) {
+                let p = point(&closed, v);
+                // In front of the front face, within its outline.
+                assert!(p.z >= e.z - 1e-6 && p.z <= e.z + DOOR_THICKNESS + 1e-6);
+                assert!(p.x.abs() <= e.x && p.y.abs() <= e.y, "{shape:?}: {p:?}");
+            }
+            let open = at(1.0);
+            let on_hinge = Vec3::new(0.0, 0.3, 0.0);
+            let [a, b] = [closed, open].map(|m| {
+                let [x, y, z, _] = m.transform(on_hinge);
+                Vec3::new(x, y, z)
+            });
+            assert!((a - b).length() < 1e-6);
+            // Opening swings the free edge out of the front (+z).
+            let free = Vec3::new(geometry(shape).door[2] / SVG_PER_UNIT, 0.0, 0.0);
+            let [x, _, z, _] = open.transform(free);
+            assert!(z > e.z + 0.5 && x < e.x, "{shape:?}: {x}, {z}");
         }
-        let open = matrices(&flyer(1.0))[1];
-        let on_hinge = Vec3::new(0.0, 0.3, 0.0);
-        let [a, b] = [closed, open].map(|m| {
-            let [x, y, z, _] = m.transform(on_hinge);
-            Vec3::new(x, y, z)
-        });
-        assert!((a - b).length() < 1e-6);
-        // Opening swings the free edge out of the front (+z).
-        let free = Vec3::new(DOOR_RECT[2] / SVG_PER_UNIT, 0.0, 0.0);
-        let [x, _, z, _] = open.transform(free);
-        assert!(z > e.z + 0.5 && x < e.x, "{x}, {z}");
     }
 
     #[test]
     fn turntable_turns_inside_the_cavity() {
         let m = build(&unit_uvs());
-        let (x0, y0, x1, y1, zf, zb) = cavity_box();
-        for phase in [0.0, 0.3, 0.77] {
-            let mut f = flyer(0.0);
-            f.turntable_phase = phase;
-            let tt = matrices(&f)[2];
-            for v in vertices_of(&m, &m.turntable) {
-                let p = point(&tt, v);
-                assert!((x0..=x1).contains(&p.x), "{p:?}");
-                assert!((y0..=y1).contains(&p.y), "{p:?}");
-                assert!((zb..=zf).contains(&p.z), "{p:?}");
+        for shape in Shape::ALL {
+            let (x0, y0, x1, y1, zf, zb) = cavity_box(shape);
+            for phase in [0.0, 0.3, 0.77] {
+                let mut f = flyer(0.0);
+                f.shape = shape;
+                f.turntable_phase = phase;
+                let tt = matrices(&f)[2];
+                for v in vertices_of(&m, &m.turntable) {
+                    let p = point(&tt, v);
+                    assert!((x0..=x1).contains(&p.x), "{shape:?}: {p:?}");
+                    assert!((y0..=y1).contains(&p.y), "{shape:?}: {p:?}");
+                    assert!((zb..=zf).contains(&p.z), "{shape:?}: {p:?}");
+                }
             }
+        }
+    }
+
+    #[test]
+    fn dials_stand_on_the_front_of_the_dial_shape() {
+        let uvs: Vec<UvRect> = (0..FACE_COUNT)
+            .map(|i| UvRect {
+                u0: i as f32,
+                v0: 0.0,
+                u1: i as f32 + 1.0,
+                v1: 1.0,
+            })
+            .collect();
+        let m = build(&uvs);
+        let e = half_extents(Shape::Dial);
+        let knob = [Face::Knob.index() as f32, Face::KnobSide.index() as f32];
+        let points: Vec<Vec3> = vertices_of(&m, &m.body[shape_index(Shape::Dial)])
+            .filter(|v| knob.iter().any(|&c| (c..=c + 1.0).contains(&v.uv[0])))
+            .map(|v| Vec3::new(v.pos[0], v.pos[1], v.pos[2]))
+            .collect();
+        assert!(!points.is_empty());
+        for p in points {
+            assert!(p.z >= e.z - 1e-6 && p.z <= e.z + KNOB_DEPTH + 1e-6, "{p:?}");
+            assert!(p.x.abs() <= e.x && p.y.abs() <= e.y, "{p:?}");
         }
     }
 
@@ -1449,13 +1951,13 @@ mod tests {
     }
 
     #[test]
-    fn instance_is_three_matrices_column_by_column_each_with_the_led() {
+    fn instance_is_three_matrices_column_by_column_each_with_the_led_and_tint() {
         let mut f = flyer(0.5);
         f.position = Vec3::new(1.0, 2.0, -12.0);
         let words = instance_words(&f, 0);
-        // Each of the three instances is a matrix (16 floats) and the LED
-        // mask (one u32).
-        assert_eq!(INSTANCE_BYTES, 3 * (16 + 1) * 4);
+        // Each of the three instances is a matrix (16 floats), the LED mask
+        // and the body color (one u32 each).
+        assert_eq!(INSTANCE_BYTES, 3 * (16 + 2) * 4);
         let floats = |at: usize| -> Vec<f32> {
             words[at..at + 4]
                 .iter()
@@ -1465,8 +1967,22 @@ mod tests {
         // The translation of the body matrix is its fourth column.
         assert_eq!(floats(12), [1.0, 2.0, -12.0, 1.0]);
         let [_, door, turntable] = matrices(&f);
-        assert_eq!(floats(17), door.0[0]);
-        assert_eq!(floats(34), turntable.0[0]);
+        assert_eq!(floats(18), door.0[0]);
+        assert_eq!(floats(36), turntable.0[0]);
+    }
+
+    #[test]
+    fn each_microwave_carries_its_body_color() {
+        for color in 0..BODY_COLORS {
+            let mut f = flyer(0.0);
+            f.color = color;
+            let words = instance_words(&f, 0);
+            let [r, g, b] = TINTS[usize::from(color)];
+            for at in [17, 35, 53] {
+                // unpack4x8unorm reads red from the lowest byte.
+                assert_eq!(u32::from_ne_bytes(words[at]).to_le_bytes(), [r, g, b, 255]);
+            }
+        }
     }
 
     #[test]
@@ -1484,7 +2000,7 @@ mod tests {
             let mut f = flyer(0.0);
             f.led = led;
             let words = instance_words(&f, clock);
-            let masks: Vec<u32> = [16, 33, 50]
+            let masks: Vec<u32> = [16, 34, 52]
                 .map(|at| u32::from_ne_bytes(words[at]))
                 .to_vec();
             assert!(masks.iter().all(|&m| m == masks[0]), "{masks:?}");
@@ -1501,6 +2017,15 @@ mod tests {
         let shader = include_str!("mesh.wgsl");
         assert!(shader.contains("@location(9) led_mask: u32,"));
         assert!(shader.contains("in.led_mask >> bit"));
+        // The body color, on the faces flagged for it (ADR-0033).
+        assert!(shader.contains("@location(10) tint: u32,"));
+        assert!(shader.contains("texel.rgb + texel.a * in.tint"));
+        for (name, value) in [("FLAG_LED", FLAG_LED), ("FLAG_TINT", FLAG_TINT)] {
+            assert!(
+                shader.contains(&format!("const {name}: u32 = {value}u;")),
+                "{name}"
+            );
+        }
         assert!(!shader.contains("globals.led."), "no LED mask for all");
     }
 
@@ -1634,7 +2159,7 @@ mod tests {
                 let k = k.unwrap_or_else(|| panic!("{food:?}: uv {:?}", v.uv));
                 used[k] = true;
                 // Food is lit by the scene light and has no clock.
-                assert_eq!((v.emissive, v.led), (0.0, 0), "{food:?}");
+                assert_eq!((v.emissive, v.flags), (0.0, 0), "{food:?}");
             }
             assert!(used.iter().all(|&u| u), "{food:?}: {used:?}");
         }

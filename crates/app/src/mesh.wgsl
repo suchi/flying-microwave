@@ -4,11 +4,15 @@
 // smoothly and stays within 0.55..1.00 as a body turns (guideline G-3),
 // times the body light of the time of day (plan 0012; 0.35 at night).
 // Emissive vertices (the lit cavity, the turntable, the LED) ignore it.
+// The faces of the body box show the body color of each microwave: their
+// texel is the color over the body and, in alpha, how much of the body
+// shows, so they draw `rgb + alpha * body color` (ADR-0033).
 //
 // The atlas holds premultiplied alpha. Three passes, all on the same depth
 // buffer:
 // - solid (body, cavity, turntable, LED): their images are opaque to the
-//   edges, so the texel alpha is not tested; nothing is discarded, which
+//   edges (the alpha of the body faces is the share of the body color), so
+//   the texel alpha is not tested; nothing is discarded, which
 //   keeps edges whole and lets the early depth test work. On the LED window
 //   the shader lights the segments of the mask of each microwave (the clock,
 //   its timer or End).
@@ -53,20 +57,28 @@ struct VertexInput {
     @location(5) model1: vec4<f32>,
     @location(6) model2: vec4<f32>,
     @location(7) model3: vec4<f32>,
-    // 1 on the LED window, 0 elsewhere.
-    @location(8) led: u32,
+    // FLAG_LED on the LED window, FLAG_TINT on the faces of the body box
+    // (crates/app/src/model.rs).
+    @location(8) flags: u32,
     // The lit segments of the LED of this microwave (per instance;
     // crates/app/src/model.rs, write_instance).
     @location(9) led_mask: u32,
+    // The body color of this microwave, red in the lowest byte (per
+    // instance).
+    @location(10) tint: u32,
 }
+
+const FLAG_LED: u32 = 1u;
+const FLAG_TINT: u32 = 2u;
 
 struct VertexOutput {
     @builtin(position) clip: vec4<f32>,
     @location(0) normal: vec3<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) emissive: f32,
-    @location(3) @interpolate(flat) led: u32,
+    @location(3) @interpolate(flat) flags: u32,
     @location(4) @interpolate(flat) led_mask: u32,
+    @location(5) @interpolate(flat) tint: vec3<f32>,
 }
 
 @vertex
@@ -80,13 +92,17 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     out.normal = (model * vec4<f32>(in.normal, 0.0)).xyz;
     out.uv = in.uv;
     out.emissive = in.emissive;
-    out.led = in.led;
+    out.flags = in.flags;
     out.led_mask = in.led_mask;
+    out.tint = unpack4x8unorm(in.tint).rgb;
     return out;
 }
 
 fn shade(in: VertexOutput) -> vec4<f32> {
-    let texel = textureSample(atlas, atlas_sampler, in.uv);
+    var texel = textureSample(atlas, atlas_sampler, in.uv);
+    if ((in.flags & FLAG_TINT) != 0u) {
+        texel = vec4<f32>(texel.rgb + texel.a * in.tint, 1.0);
+    }
     var k = in.emissive;
     if (k <= 0.0) {
         let facing = dot(normalize(in.normal), globals.light_dir.xyz);
@@ -115,7 +131,7 @@ fn fs_solid(in: VertexOutput) -> @location(0) vec4<f32> {
     let p = (in.uv - globals.led_uv.xy) / (globals.led_uv.zw - globals.led_uv.xy)
         * globals.led_size.xy;
     let px = max(fwidth(p), vec2<f32>(1e-4));
-    if (in.led == 0u) {
+    if ((in.flags & FLAG_LED) == 0u) {
         return vec4<f32>(color.rgb, 1.0);
     }
     // The LED window: light the segments whose bit is set over the image,

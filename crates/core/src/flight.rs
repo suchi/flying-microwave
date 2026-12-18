@@ -27,7 +27,7 @@ use std::time::Duration;
 
 use crate::clock::{ClockMode, Led};
 use crate::rng::Rng;
-use crate::sim::{BODY_COLORS, MAX_ELAPSED, SimParams, TIME_STEP};
+use crate::sim::{MAX_ELAPSED, SimParams, TIME_STEP};
 use crate::space::{Mat4, Quat, Vec3};
 
 /// Size of the body box (width, height, depth) at `scale` 1.0, in body
@@ -151,6 +151,48 @@ impl Food {
     pub const ALL: [Food; 4] = [Food::Bento, Food::Popcorn, Food::Mug, Food::Bun];
 }
 
+/// The shape of a microwave (plan 0013, E-1; ADR-0033).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    /// The box of [`BODY_SIZE`] with an LED panel.
+    Standard,
+    /// A smaller box with an LED panel.
+    Compact,
+    /// A taller oven range with a handle and a large LED.
+    Oven,
+    /// An old model with two dials and no LED.
+    Dial,
+}
+
+impl Shape {
+    pub const ALL: [Shape; 4] = [Shape::Standard, Shape::Compact, Shape::Oven, Shape::Dial];
+
+    /// The body colors of this shape, below [`crate::sim::BODY_COLORS`] (plan
+    /// 0013, E-6):
+    /// silver 0, graphite 1, white 2, mint 3 and cream 4.
+    pub fn colors(self) -> &'static [u8] {
+        match self {
+            Shape::Standard | Shape::Compact => &[0, 1, 2, 3],
+            Shape::Oven => &[2, 1],
+            Shape::Dial => &[4],
+        }
+    }
+}
+
+/// The shape and the body color of a microwave from one random draw below
+/// 2^32: half are standard and the rest share the other shapes equally
+/// (plan 0013, E-2), each in one of its colors.
+fn shape_and_color(pick: u64) -> (Shape, u8) {
+    let shape = match pick % 6 {
+        0..=2 => Shape::Standard,
+        3 => Shape::Compact,
+        4 => Shape::Oven,
+        _ => Shape::Dial,
+    };
+    let colors = shape.colors();
+    (shape, colors[((pick / 6) % colors.len() as u64) as usize])
+}
+
 /// Where and how to draw one flyer, interpolated for the current frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FlyerInstance {
@@ -164,8 +206,11 @@ pub struct FlyerInstance {
     pub door_angle: f32,
     /// Turntable phase in turns, in `[0, 1)`; the angle is `TAU` times this.
     pub turntable_phase: f32,
-    /// Body color, below [`BODY_COLORS`] (used by the microwaves only).
+    /// Body color, one of the colors of `shape` (used by the microwaves only).
     pub color: u8,
+    /// Shape of the microwave; always [`Shape::Standard`] for food, which
+    /// does not use it.
+    pub shape: Shape,
     /// A microwave or a food item. Food has no door and no turntable; its
     /// door angle and turntable phase are not used.
     pub kind: Kind,
@@ -222,6 +267,7 @@ struct Flyer {
     prev_turntable: f32,
     turntable: f32,
     color: u8,
+    shape: Shape,
     kind: Kind,
     display: Display,
     /// A food item that burst out of a microwave: it is removed, not
@@ -365,6 +411,7 @@ impl World {
                     door_angle: door_angle(interpolate_phase(f.prev_flap, f.flap, alpha)),
                     turntable_phase: interpolate_phase(f.prev_turntable, f.turntable, alpha),
                     color: f.color,
+                    shape: f.shape,
                     kind: f.kind,
                     led: f.display.led(),
                 }
@@ -527,19 +574,28 @@ impl World {
         let flap = rng.next_f32();
         let flap_rate = rng.range_f32(FLAP_RATE_RANGE.0, FLAP_RATE_RANGE.1);
         let turntable = rng.next_f32();
-        // The top bits, as in `Rng::next_f32`; BODY_COLORS and the kinds of
-        // food are far below 2^32. One draw picks both.
+        // The top bits, as in `Rng::next_f32`; the shapes, their colors and
+        // the kinds of food are far below 2^32. One draw picks them all.
         let pick = rng.next_u64() >> 32;
-        let color = (pick % u64::from(BODY_COLORS)) as u8;
-        let kind = if food {
-            Kind::Food(Food::ALL[(pick % Food::ALL.len() as u64) as usize])
+        let (shape, color) = shape_and_color(pick);
+        let (kind, shape) = if food {
+            let food = Food::ALL[(pick % Food::ALL.len() as u64) as usize];
+            (Kind::Food(food), Shape::Standard)
         } else {
-            Kind::Microwave
+            (Kind::Microwave, shape)
         };
         let display = if food {
             Display::Off
         } else {
-            self.new_display()
+            // Drawn for every microwave so that the draws do not depend on
+            // the shape. The dial shape has no LED and no hidden timer
+            // either (plan 0013, E-3 and E-9).
+            let display = self.new_display();
+            if shape == Shape::Dial {
+                Display::Off
+            } else {
+                display
+            }
         };
         Flyer {
             // The previous state equals the new one so that interpolation
@@ -558,6 +614,7 @@ impl World {
             prev_turntable: turntable,
             turntable,
             color,
+            shape,
             kind,
             display,
             temporary: false,
@@ -637,6 +694,7 @@ fn interpolate_phase(from: f32, to: f32, alpha: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::BODY_COLORS;
 
     const ASPECT: f32 = 16.0 / 9.0;
     const EPS: f32 = 1e-4;
@@ -796,6 +854,7 @@ mod tests {
             prev_turntable: 0.0,
             turntable: 0.0,
             color: 0,
+            shape: Shape::Standard,
             kind: Kind::Microwave,
             display: Display::Clock,
             temporary: false,
@@ -889,6 +948,102 @@ mod tests {
                 assert!(i.color < BODY_COLORS, "color = {}", i.color);
             }
         }
+    }
+
+    #[test]
+    fn half_the_microwaves_are_standard_and_the_rest_share_the_new_shapes() {
+        let mut count = [0u32; 4];
+        for pick in 0..6000 {
+            let (shape, _) = shape_and_color(pick);
+            count[Shape::ALL.iter().position(|&s| s == shape).expect("listed")] += 1;
+        }
+        assert_eq!(count, [3000, 1000, 1000, 1000]);
+    }
+
+    #[test]
+    fn each_shape_takes_every_one_of_its_colors_and_no_other() {
+        for shape in Shape::ALL {
+            let colors = shape.colors();
+            assert!(!colors.is_empty(), "{shape:?}");
+            let mut seen = vec![false; colors.len()];
+            for pick in 0..6000 {
+                let (s, color) = shape_and_color(pick);
+                if s != shape {
+                    continue;
+                }
+                let k = colors.iter().position(|&c| c == color);
+                seen[k.unwrap_or_else(|| panic!("{shape:?} in color {color}"))] = true;
+            }
+            assert!(seen.iter().all(|&s| s), "{shape:?}: {seen:?}");
+        }
+    }
+
+    #[test]
+    fn shapes_take_the_colors_of_e6() {
+        // Plan 0013, E-6: silver 0, graphite 1, white 2, mint 3, cream 4.
+        assert_eq!(Shape::Standard.colors(), &[0, 1, 2, 3]);
+        assert_eq!(Shape::Compact.colors(), &[0, 1, 2, 3]);
+        assert_eq!(Shape::Oven.colors(), &[2, 1]);
+        assert_eq!(Shape::Dial.colors(), &[4]);
+        for shape in Shape::ALL {
+            assert!(shape.colors().iter().all(|&c| c < BODY_COLORS));
+        }
+    }
+
+    #[test]
+    fn every_shape_flies() {
+        let w = World::new(31, ASPECT, params(200), Style::Tumbling);
+        for shape in Shape::ALL {
+            let n = w
+                .instances()
+                .iter()
+                .filter(|i| i.kind == Kind::Microwave && i.shape == shape)
+                .count();
+            assert!(n > 0, "{shape:?}");
+        }
+        for i in w.instances() {
+            assert!(i.shape.colors().contains(&i.color), "{i:?}");
+        }
+    }
+
+    #[test]
+    fn dial_microwaves_show_nothing_and_never_burst() {
+        // Plan 0013, E-3 and E-9: no LED, so no clock and no hidden timer.
+        for mode in ClockMode::ALL {
+            let mut w = World::new(97, ASPECT, timers(400, mode), Style::Tumbling);
+            let mut dials = 0;
+            for _ in 0..400 {
+                let f = w.respawn(false);
+                if f.shape == Shape::Dial {
+                    dials += 1;
+                    assert_eq!(f.display, Display::Off, "{mode:?}");
+                }
+            }
+            for f in &w.flyers {
+                if f.shape == Shape::Dial {
+                    assert_eq!(f.display, Display::Off, "{mode:?}");
+                } else if f.kind == Kind::Microwave {
+                    assert_ne!(f.display, Display::Off, "{mode:?}");
+                }
+            }
+            assert!(dials > 30, "{dials}");
+        }
+    }
+
+    #[test]
+    fn food_has_the_standard_shape() {
+        let p = SimParams {
+            food_count: 100,
+            ..params(10)
+        };
+        let w = World::new(31, ASPECT, p, Style::Tumbling);
+        let food: Vec<_> = w
+            .instances()
+            .into_iter()
+            .filter(|i| matches!(i.kind, Kind::Food(_)))
+            .collect();
+        assert!(!food.is_empty());
+        assert!(food.iter().all(|i| i.shape == Shape::Standard));
     }
 
     #[test]
@@ -1007,6 +1162,7 @@ mod tests {
                 assert_eq!(x.position, y.position);
                 assert_eq!(x.door_angle, y.door_angle);
                 assert_eq!(x.color, y.color);
+                assert_eq!(x.shape, y.shape);
             }
         }
     }
@@ -1609,9 +1765,13 @@ mod tests {
     fn timer_mode_gives_every_microwave_a_timer_of_three_to_eight_seconds() {
         let mut w = World::new(73, ASPECT, timers(500, ClockMode::Timer), Style::Tumbling);
         let mut seen = [false; 9];
-        let mut check = |display: Display| {
-            let Display::Timer(steps) = display else {
-                panic!("{display:?}");
+        let mut check = |f: &Flyer| {
+            // The dial shape has no LED (plan 0013, E-3 and E-9).
+            if f.shape == Shape::Dial {
+                return;
+            }
+            let Display::Timer(steps) = f.display else {
+                panic!("{:?}", f.display);
             };
             // Whole seconds.
             assert_eq!(steps % STEPS_PER_SECOND, 0, "{steps}");
@@ -1620,11 +1780,11 @@ mod tests {
             seen[seconds as usize] = true;
         };
         for f in &w.flyers {
-            check(f.display);
+            check(f);
         }
         // A microwave that appears again gets a new timer.
         for _ in 0..500 {
-            check(w.respawn(false).display);
+            check(&w.respawn(false));
         }
         assert_eq!(
             seen,
@@ -1637,7 +1797,14 @@ mod tests {
         let mut w = World::new(79, ASPECT, timers(50, ClockMode::Clock), Style::Tumbling);
         for _ in 0..200 {
             w.advance(Duration::from_millis(100));
-            assert!(leds(&w).iter().all(|l| *l == Led::Clock));
+            for i in w.instances() {
+                let led = if i.shape == Shape::Dial {
+                    Led::Off
+                } else {
+                    Led::Clock
+                };
+                assert_eq!(i.led, led);
+            }
             assert_eq!(w.flyers.len(), 50, "no burst without timers");
         }
     }
@@ -1645,7 +1812,11 @@ mod tests {
     #[test]
     fn mixed_mode_gives_half_of_the_microwaves_a_timer() {
         let share = |w: &World| {
-            let microwaves = w.flyers.iter().filter(|f| f.kind == Kind::Microwave);
+            // The dial shape has no LED (plan 0013, E-3 and E-9).
+            let microwaves = w
+                .flyers
+                .iter()
+                .filter(|f| f.kind == Kind::Microwave && f.shape != Shape::Dial);
             let (mut clocks, mut timers) = (0, 0);
             for f in microwaves {
                 match f.display {
@@ -1672,8 +1843,13 @@ mod tests {
         let mut w = World::new(89, ASPECT, timers(1, ClockMode::Mixed), Style::Tumbling);
         let mut clocks = 0;
         let mut timers = 0;
-        for _ in 0..400 {
+        // A sixth are dial microwaves, which have no LED (plan 0013, E-3 and
+        // E-9): about 400 of the 480 have a display.
+        for _ in 0..480 {
             w.flyers[0] = w.respawn(false);
+            if w.flyers[0].shape == Shape::Dial {
+                continue;
+            }
             match w.flyers[0].display {
                 Display::Clock => clocks += 1,
                 Display::Timer(_) => timers += 1,

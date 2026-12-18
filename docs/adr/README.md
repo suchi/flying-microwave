@@ -54,10 +54,11 @@
 | [0023](0023-svg-sprites-from-v0.2.0.md) | 素材をSVGで作り、v0.2.0の試作版からresvgでラスタライズして描く | 非推奨(ADR-0026に置き換え) | 2026-11-03 |
 | [0024](0024-settings-file-location-and-handling.md) | 設定ファイルの場所と扱いを決める | 非推奨(ADR-0027に置き換え) | 2026-11-04 |
 | [0025](0025-draw-every-window-from-one-place.md) | 全画面のウィンドウを、イベントループの1か所から順に描く | 採用 | 2026-11-08 |
-| [0026](0026-render-microwaves-as-3d-meshes.md) | 電子レンジを箱のメッシュで3Dに描き、面の絵をSVGからテクスチャにする | 採用 | 2026-11-11 |
+| [0026](0026-render-microwaves-as-3d-meshes.md) | 電子レンジを箱のメッシュで3Dに描き、面の絵をSVGからテクスチャにする | 非推奨(ADR-0033に置き換え) | 2026-11-11 |
 | [0027](0027-settings-file-handling-from-v0.3.0.md) | 設定ファイルの場所と扱いを決める(v0.3.0から。項目を加えた版ではschema_versionを上げる) | 採用 | 2026-11-11 |
 | [0028](0028-wait-for-swap-chain-at-most-one-frame.md) | スワップチェーンの待機オブジェクトを、製品が最大1フレームだけ待ってから描く | 採用 | 2026-11-14 |
 | [0029](0029-leave-gpu-resources-to-process-exit.md) | 終了するときは、描画先とGPUを破棄せずにプロセスの終わりに任せる | 採用 | 2026-11-22 |
 | [0030](0030-cooldown-on-everything-brought-in.md) | 外から取り込むものに公開から7日の待ちをかける範囲と、残るリスク | 採用 | 2026-11-27 |
 | [0031](0031-cargo-min-publish-age.md) | cargoのglobal-min-publish-ageで、版を選ぶときにも7日の待ちをかける | 採用 | 2026-11-29 |
 | [0032](0032-standalone-app-without-display-policies.md) | 単独アプリを、表示方針を分離せずに加え、分離は2つ目のOSで行う | 採用 | 2026-11-30 |
+| [0033](0033-microwave-shapes-and-tinted-bodies.md) | 電子レンジの形を4種類にし、本体の色を描画のときに掛ける | 採用 | 2026-12-18 |

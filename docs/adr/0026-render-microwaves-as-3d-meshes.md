@@ -1,8 +1,10 @@
 # ADR-0026: 電子レンジを箱のメッシュで3Dに描き、面の絵をSVGからテクスチャにする
 
-- ステータス: 採用
+- ステータス: ~~採用~~ 非推奨 → [ADR-0033: microwave-shapes-and-tinted-bodies](0033-microwave-shapes-and-tinted-bodies.md) に置き換え
 - 日付: 2026-11-11
 - 置き換え: [ADR-0023: svg-sprites-from-v0.2.0](0023-svg-sprites-from-v0.2.0.md) を非推奨とし、本ADRが最新の決定となる
+
+> 非推奨理由: 電子レンジの形を4種類にし、本体の色を描画のときに掛けることにしたため(計画0013)。形と色のほかの決定は、ADR-0033が引き継ぐ。
 
 ## 背景
 
