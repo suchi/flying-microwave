@@ -567,11 +567,19 @@ impl World {
             match f.display {
                 Display::Timer(steps) if steps <= 1 => {
                     f.display = Display::End(END_STEPS);
-                    bursts.push((f.position, f.velocity));
+                    bursts.push((f.position, f.velocity, f.temporary, f.size));
                 }
                 Display::Timer(steps) => f.display = Display::Timer(steps - 1),
                 Display::End(steps) if steps <= 1 => {
-                    f.display = Display::Timer(Self::timer_steps(&mut self.rng));
+                    // A temporary microwave draws from the sequence of the
+                    // shows, so the flyers that keep flying are drawn as
+                    // before (N-02).
+                    let rng = if f.temporary {
+                        &mut self.events
+                    } else {
+                        &mut self.rng
+                    };
+                    f.display = Display::Timer(Self::timer_steps(rng));
                 }
                 Display::End(steps) => f.display = Display::End(steps - 1),
                 Display::Off | Display::Clock => {}
@@ -593,10 +601,16 @@ impl World {
             flyers.retain(|f| !(f.temporary && self.outside(f.position, f.size)));
             self.flyers = flyers;
         }
-        for (position, velocity) in bursts {
-            let mut food = self.spawn(position, true);
+        for (position, velocity, temporary, size) in bursts {
+            let mut food = if temporary {
+                self.spawn_extra(position, true)
+            } else {
+                self.spawn(position, true)
+            };
             food.velocity = velocity.scale(BURST_SPEED_FACTOR);
             food.temporary = true;
+            // As large as the microwave it burst out of.
+            food.size = size;
             self.flyers.push(food);
         }
     }
@@ -1677,6 +1691,47 @@ mod tests {
             }
         }
         assert!(starts > 100, "{starts}");
+    }
+
+    #[test]
+    fn temporary_microwaves_do_not_change_the_draws_of_the_flyers() {
+        let kept = |extra: bool| {
+            let mut w = World::new(61, ASPECT, timers(8, ClockMode::Timer), Style::Tumbling);
+            w.next_show = u32::MAX;
+            if extra {
+                let p = w.entry(DEPTH_RANGE.0, FOLLOWER_SIZE);
+                let mut f = w.spawn_extra(p, false);
+                f.display = Display::Timer(STEPS_PER_SECOND);
+                f.size = FOLLOWER_SIZE;
+                w.flyers.push(f);
+            } else {
+                // The same draw from the sequence of the shows.
+                w.events.next_u64();
+                w.events.range_f32(0.0, 1.0);
+            }
+            run_steps(&mut w, STEPS_PER_SECOND * 600);
+            w.flyers
+                .iter()
+                .filter(|f| !f.temporary)
+                .map(|f| (f.position, f.axis, f.display))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(kept(true), kept(false));
+    }
+
+    #[test]
+    fn food_bursts_out_of_a_temporary_microwave_at_its_size() {
+        let mut w = World::new(67, ASPECT, timers(1, ClockMode::Clock), Style::Tumbling);
+        w.next_show = u32::MAX;
+        let p = w.entry(DEPTH_RANGE.0, FOLLOWER_SIZE);
+        let mut f = w.spawn_extra(p, false);
+        f.display = Display::Timer(1);
+        f.size = FOLLOWER_SIZE;
+        w.flyers.push(f);
+        w.step();
+        let food = w.flyers.last().unwrap();
+        assert!(matches!(food.kind, Kind::Food(_)) && food.temporary);
+        assert_eq!(food.size, FOLLOWER_SIZE);
     }
 
     #[test]
