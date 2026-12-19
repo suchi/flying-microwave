@@ -113,9 +113,8 @@ const FOLLOWER_GAP: f32 = 2.2;
 /// The food line (O-25): how many items, and how far apart.
 const FOOD_LINE: usize = 6;
 const FOOD_LINE_GAP: f32 = 2.5;
-/// The giant (O-27): its size, depth and speed factor.
+/// The giant (O-27): its size and speed factor.
 const GIANT_SIZE: f32 = 5.0;
-const GIANT_DEPTH: f32 = DEPTH_RANGE.1;
 const GIANT_SPEED: f32 = 0.4;
 /// The light on the bodies at the darkest of a silhouette (O-28).
 const SILHOUETTE_LIGHT: f32 = 0.05;
@@ -947,7 +946,11 @@ impl World {
                 }
             }
             ShowKind::Giant => {
-                let start = self.entry(GIANT_DEPTH, GIANT_SIZE);
+                // Behind every other flyer: the near side of its bounding
+                // sphere beyond the far side of theirs (D-2).
+                let radius = BOUNDING_RADIUS * self.scale;
+                let depth = DEPTH_RANGE.1 + radius * (GIANT_SIZE + 1.0);
+                let start = self.entry(depth, GIANT_SIZE);
                 let mut giant = self.spawn_extra(start, false);
                 giant.velocity = DIRECTION.scale(self.speed * GIANT_SPEED);
                 giant.size = GIANT_SIZE;
@@ -1619,9 +1622,33 @@ mod tests {
         let giant = w.flyers.last().unwrap();
         assert!(giant.temporary && giant.kind == Kind::Microwave);
         assert_eq!(giant.size, GIANT_SIZE);
-        // At the far end of the range of depths (D-2).
-        assert!((-giant.position.z - DEPTH_RANGE.1).abs() < 1e-4);
-        assert!(-giant.position.z + BOUNDING_RADIUS * GIANT_SIZE < FAR);
+        // Behind every other flyer (D-2): its body starts beyond the
+        // farthest of them, at every size of the setting, and ends before
+        // the far plane.
+        for scale in [0.5, 1.0, 2.0] {
+            let mut w = World::new(
+                29,
+                ASPECT,
+                SimParams {
+                    scale,
+                    ..SimParams::default()
+                },
+                Style::Tumbling,
+            );
+            w.next_show = u32::MAX;
+            w.start_show(ShowKind::Giant);
+            let depth = -w.flyers.last().unwrap().position.z;
+            let radius = BOUNDING_RADIUS * w.scale;
+            assert!(
+                depth - radius * GIANT_SIZE >= DEPTH_RANGE.1 + radius - 1e-3,
+                "{scale}: {depth}"
+            );
+            assert!(
+                depth - radius * GIANT_SIZE < DEPTH_RANGE.1 + radius + 0.1,
+                "{scale}: {depth}"
+            );
+            assert!(depth + radius * GIANT_SIZE < FAR, "{scale}: {depth}");
+        }
         // Temporary flyers leave and are removed; then the show ends.
         let mut steps = 0;
         while w.show.is_some() {
