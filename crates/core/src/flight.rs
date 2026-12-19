@@ -115,7 +115,7 @@ const FOOD_LINE: usize = 6;
 const FOOD_LINE_GAP: f32 = 2.5;
 /// The giant (O-27): its size, depth and speed factor.
 const GIANT_SIZE: f32 = 5.0;
-const GIANT_DEPTH: f32 = 45.0;
+const GIANT_DEPTH: f32 = DEPTH_RANGE.1;
 const GIANT_SPEED: f32 = 0.4;
 /// The light on the bodies at the darkest of a silhouette (O-28).
 const SILHOUETTE_LIGHT: f32 = 0.05;
@@ -1589,7 +1589,8 @@ mod tests {
         let giant = w.flyers.last().unwrap();
         assert!(giant.temporary && giant.kind == Kind::Microwave);
         assert_eq!(giant.size, GIANT_SIZE);
-        assert!(-giant.position.z > DEPTH_RANGE.1);
+        // At the far end of the range of depths (D-2).
+        assert!((-giant.position.z - DEPTH_RANGE.1).abs() < 1e-4);
         assert!(-giant.position.z + BOUNDING_RADIUS * GIANT_SIZE < FAR);
         // Temporary flyers leave and are removed.
         run_steps(&mut w, STEPS_PER_SECOND * 300);
