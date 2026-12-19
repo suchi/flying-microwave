@@ -145,11 +145,17 @@ impl ShowKind {
     fn is_surprise(self) -> bool {
         matches!(self, ShowKind::Reverse | ShowKind::Chn)
     }
+
+    /// Whether the show brings flyers and lasts until they have passed
+    /// (D-3).
+    fn brings_flyers(self) -> bool {
+        matches!(self, ShowKind::FoodLine | ShowKind::Giant)
+    }
 }
 
 /// Each show, how often it comes (times a minute on average) and how long
-/// it lasts in seconds; 0 starts flyers that then cross the view on their
-/// own (plan 0014, D-2).
+/// it lasts in seconds; 0 brings flyers and lasts until they have crossed
+/// the view (plan 0014, D-2 and D-3).
 const SHOWS: [(ShowKind, f32, f32); 6] = [
     (ShowKind::Reverse, 1.0 / 12.0, 4.0),
     (ShowKind::Chn, 1.0 / 8.0, 2.0),
@@ -354,6 +360,9 @@ struct Flyer {
     /// Size multiplier of this flyer on top of the world's: 1 except for
     /// the followers and the giant (plan 0014).
     size: f32,
+    /// Brought by a show (the food line, the giant): the show lasts until
+    /// every such flyer has left (D-3).
+    show: bool,
 }
 
 /// The LED display of a flyer, counted in steps.
@@ -761,6 +770,7 @@ impl World {
             display,
             temporary: false,
             size: 1.0,
+            show: false,
         }
     }
 
@@ -852,8 +862,13 @@ impl World {
         };
         match self.show {
             Some(mut show) => {
-                show.step += 1;
-                if show.step >= show.steps {
+                show.step = show.step.saturating_add(1);
+                let over = if show.kind.brings_flyers() {
+                    !self.flyers.iter().any(|f| f.show)
+                } else {
+                    show.step >= show.steps
+                };
+                if over {
                     self.show = None;
                     self.next_show = self.show_gap();
                 } else {
@@ -913,6 +928,7 @@ impl World {
                     let gap = DIRECTION.scale(-back * FOOD_LINE_GAP * self.scale * k as f32);
                     let mut food = self.spawn_extra(start + gap, true);
                     food.velocity = velocity;
+                    food.show = true;
                     self.flyers.push(food);
                 }
             }
@@ -921,21 +937,19 @@ impl World {
                 let mut giant = self.spawn_extra(start, false);
                 giant.velocity = DIRECTION.scale(self.speed * GIANT_SPEED);
                 giant.size = GIANT_SIZE;
+                giant.show = true;
                 self.flyers.push(giant);
             }
             _ => {}
         }
+        // The food line and the giant have no length: they last until
+        // their flyers have passed.
         let steps = (seconds * STEPS_PER_SECOND as f32) as u32;
-        if steps == 0 {
-            self.show = None;
-            self.next_show = self.show_gap();
-        } else {
-            self.show = Some(Show {
-                kind,
-                step: 0,
-                steps,
-            });
-        }
+        self.show = Some(Show {
+            kind,
+            step: 0,
+            steps,
+        });
     }
 
     /// A point where a flyer of `size` at `depth` enters: on the right side
@@ -1192,6 +1206,7 @@ mod tests {
             display: Display::Clock,
             temporary: false,
             size: 1.0,
+            show: false,
         }
     }
 
@@ -1445,10 +1460,10 @@ mod tests {
             }
             last = now;
         }
-        // About 0.66 shows a minute over two hours; this counts those that
-        // last (the reversal, Chn, the loop and the silhouette), about 0.39
-        // a minute.
-        assert!((30..65).contains(&started), "{started}");
+        // About 0.66 shows a minute between the shows, which themselves
+        // last some seconds (the food line and the giant until they have
+        // passed): about 0.54 a minute over two hours.
+        assert!((45..90).contains(&started), "{started}");
     }
 
     #[test]
@@ -1587,20 +1602,20 @@ mod tests {
         assert!(line.windows(2).all(|p| p[0].velocity == p[1].velocity));
         let mut w = show_world(29);
         w.start_show(ShowKind::Giant);
-        w.next_show = u32::MAX;
         let giant = w.flyers.last().unwrap();
         assert!(giant.temporary && giant.kind == Kind::Microwave);
         assert_eq!(giant.size, GIANT_SIZE);
         // At the far end of the range of depths (D-2).
         assert!((-giant.position.z - DEPTH_RANGE.1).abs() < 1e-4);
         assert!(-giant.position.z + BOUNDING_RADIUS * GIANT_SIZE < FAR);
-        // Temporary flyers leave and are removed.
-        run_steps(&mut w, STEPS_PER_SECOND * 300);
-        assert!(
-            w.flyers
-                .iter()
-                .all(|f| !f.temporary || f.size != GIANT_SIZE)
-        );
+        // Temporary flyers leave and are removed; then the show ends.
+        let mut steps = 0;
+        while w.show.is_some() {
+            w.step();
+            steps += 1;
+            assert!(steps < STEPS_PER_SECOND * 600);
+        }
+        assert!(w.flyers.iter().all(|f| !f.show));
     }
 
     #[test]
@@ -1627,6 +1642,41 @@ mod tests {
             w.respawn(true);
         }
         assert_eq!(w.flyers.len(), n);
+    }
+
+    #[test]
+    fn a_food_line_or_a_giant_lasts_until_it_has_passed() {
+        for kind in [ShowKind::FoodLine, ShowKind::Giant] {
+            let mut w = show_world(53);
+            w.start_show(kind);
+            w.next_show = 0;
+            assert_eq!(w.show.map(|s| s.kind), Some(kind));
+            let mut steps = 0;
+            while w.flyers.iter().any(|f| f.show) {
+                w.step();
+                assert_eq!(w.show.map(|s| s.kind), Some(kind), "{kind:?}");
+                steps += 1;
+                assert!(steps < STEPS_PER_SECOND * 600, "{kind:?}");
+            }
+            w.step();
+            assert!(w.show.is_none(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn no_show_starts_while_another_is_on_screen() {
+        let mut w = World::new(59, ASPECT, SimParams::default(), Style::Tumbling);
+        let mut starts = 0;
+        for _ in 0..(STEPS_PER_SECOND * 60 * 240) {
+            let before = w.show;
+            let passing = w.flyers.iter().any(|f| f.show);
+            w.step();
+            if w.show.is_some() && w.show.map(|s| s.step) == Some(0) {
+                starts += 1;
+                assert!(before.is_none() && !passing, "{before:?}");
+            }
+        }
+        assert!(starts > 100, "{starts}");
     }
 
     #[test]
