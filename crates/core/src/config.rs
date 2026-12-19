@@ -290,6 +290,7 @@ impl Config {
             food_count: self.flight.food_count,
             clock_enabled: self.clock.enabled,
             clock_mode: self.clock.mode,
+            surprises: self.extras.surprises,
         }
     }
 }
@@ -1260,7 +1261,8 @@ mod tests {
     fn flight_settings_become_the_simulation_parameters() {
         let c = config(
             "[flight]\ncount = 20\nspeed = 2.5\nscale = 0.5\nfood_count = 7\n\
-             [clock]\nenabled = false\nmode = \"timer\"",
+             [clock]\nenabled = false\nmode = \"timer\"\n\
+             [extras]\nsurprises = false",
         );
         assert_eq!(
             c.sim_params(),
@@ -1271,6 +1273,7 @@ mod tests {
                 food_count: 7,
                 clock_enabled: false,
                 clock_mode: ClockMode::Timer,
+                surprises: false,
             }
         );
         assert_eq!(Config::default().sim_params(), SimParams::default());

@@ -52,12 +52,28 @@ pub fn clock_mask(
     }
 }
 
+/// Whether the local date `date` is the reversed day of plan 0014 (E-06):
+/// April 1, when `extras.surprises` is on. It does not depend on
+/// `theme.seasonal`, which the user sees; this one is a surprise.
+pub fn reversed_day(date: Option<LocalDate>, surprises: bool) -> bool {
+    surprises && date.is_some_and(|d| (d.month, d.day) == (4, 1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn on(year: u16, month: u8, day: u8) -> Option<LocalDate> {
         Some(LocalDate { year, month, day })
+    }
+
+    #[test]
+    fn the_reversed_day_is_april_first_with_the_surprises() {
+        assert!(reversed_day(on(2027, 4, 1), true));
+        for date in [on(2027, 3, 31), on(2027, 4, 2), on(2027, 1, 4), None] {
+            assert!(!reversed_day(date, true), "{date:?}");
+        }
+        assert!(!reversed_day(on(2027, 4, 1), false));
     }
 
     fn at(hour: u8, minute: u8, second: u8) -> Option<LocalTime> {

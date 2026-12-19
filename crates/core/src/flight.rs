@@ -25,7 +25,9 @@ use std::f32::consts::TAU;
 use std::ops::RangeInclusive;
 use std::time::Duration;
 
-use crate::clock::{ClockMode, Led};
+use std::f32::consts::PI;
+
+use crate::clock::{ClockMode, Led, LocalDate};
 use crate::rng::Rng;
 use crate::sim::{MAX_ELAPSED, SimParams, TIME_STEP};
 use crate::space::{Mat4, Quat, Vec3};
@@ -96,6 +98,81 @@ const BURST_SPEED_FACTOR: f32 = 1.5;
 
 /// Flight direction (left 2, down 1) normalized: (-2, -1, 0) / sqrt(5).
 const DIRECTION: Vec3 = Vec3::new(-0.894_427_2, -0.447_213_6, 0.0);
+
+/// The body color of the gold microwave (plan 0014, E-01): after the
+/// colors of the shapes, below [`crate::sim::BODY_COLORS`].
+pub const GOLD: u8 = 5;
+/// The chance that a microwave that appears again is gold (plan 0014, D-2).
+const GOLD_CHANCE: f32 = 1.0 / 400.0;
+/// The chance that a microwave that appears again brings a small follower
+/// (O-21), and its size.
+const FOLLOWER_CHANCE: f32 = 1.0 / 15.0;
+const FOLLOWER_SIZE: f32 = 0.5;
+/// How far behind its lead a follower flies, in body heights.
+const FOLLOWER_GAP: f32 = 2.2;
+/// The food line (O-25): how many items, and how far apart.
+const FOOD_LINE: usize = 6;
+const FOOD_LINE_GAP: f32 = 2.5;
+/// The giant (O-27): its size, depth and speed factor.
+const GIANT_SIZE: f32 = 5.0;
+const GIANT_DEPTH: f32 = 45.0;
+const GIANT_SPEED: f32 = 0.4;
+/// The light on the bodies at the darkest of a silhouette (O-28).
+const SILHOUETTE_LIGHT: f32 = 0.05;
+/// How fast the heading turns around on the reversed day, per second.
+const HEADING_RATE: f32 = 2.0;
+
+/// A show of plan 0014: something that happens to the whole view for a
+/// while, one at a time (D-3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShowKind {
+    /// E-15: everything stops, flies back for a moment and turns again.
+    Reverse,
+    /// E-16: every lit LED shows `Chn` at once.
+    Chn,
+    /// O-25: a line of food without a microwave.
+    FoodLine,
+    /// O-27: a giant microwave far away.
+    Giant,
+    /// O-18: everything draws one big loop.
+    Loop,
+    /// O-28: the bodies turn into silhouettes.
+    Silhouette,
+}
+
+impl ShowKind {
+    /// Whether `extras.surprises` turns this show off (D-1).
+    fn is_surprise(self) -> bool {
+        matches!(self, ShowKind::Reverse | ShowKind::Chn)
+    }
+}
+
+/// Each show, how often it comes (times a minute on average) and how long
+/// it lasts in seconds; 0 starts flyers that then cross the view on their
+/// own (plan 0014, D-2).
+const SHOWS: [(ShowKind, f32, f32); 6] = [
+    (ShowKind::Reverse, 1.0 / 12.0, 4.0),
+    (ShowKind::Chn, 1.0 / 8.0, 2.0),
+    (ShowKind::FoodLine, 1.0 / 6.0, 0.0),
+    (ShowKind::Giant, 1.0 / 7.0, 0.0),
+    (ShowKind::Loop, 1.0 / 10.0, 12.0),
+    (ShowKind::Silhouette, 1.0 / 12.0, 10.0),
+];
+
+/// The running show and how far it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Show {
+    kind: ShowKind,
+    step: u32,
+    steps: u32,
+}
+
+impl Show {
+    /// Seconds since the show started.
+    fn seconds(self) -> f32 {
+        self.step as f32 / STEPS_PER_SECOND as f32
+    }
+}
 
 /// How the flyers are oriented (plan 0005, D-4 and D-10): the setting
 /// `flight.style` (D-15).
@@ -271,8 +348,12 @@ struct Flyer {
     kind: Kind,
     display: Display,
     /// A food item that burst out of a microwave: it is removed, not
-    /// respawned, when it leaves the view (plan 0010, N-02).
+    /// respawned, when it leaves the view (plan 0010, N-02). The followers,
+    /// the food line and the giant of plan 0014 are temporary too.
     temporary: bool,
+    /// Size multiplier of this flyer on top of the world's: 1 except for
+    /// the followers and the giant (plan 0014).
+    size: f32,
 }
 
 /// The LED display of a flyer, counted in steps.
@@ -321,6 +402,19 @@ pub struct World {
     clock: Option<ClockMode>,
     flyers: Vec<Flyer>,
     accumulator: Duration,
+    /// The draws of plan 0014 (the shows, gold, the followers): another
+    /// sequence than `rng`, so that the flyers are drawn as before (N-02).
+    events: Rng,
+    /// `extras.surprises` (D-1).
+    surprises: bool,
+    /// The running show, if any (D-3).
+    show: Option<Show>,
+    /// Steps until the next show starts.
+    next_show: u32,
+    /// Whether the caller asks for the reversed day (E-06).
+    reversed: bool,
+    /// The heading: 1 forward, -1 reversed; it turns around smoothly.
+    heading: f32,
 }
 
 impl World {
@@ -359,7 +453,14 @@ impl World {
             clock: params.clock_enabled.then_some(params.clock_mode),
             flyers: Vec::new(),
             accumulator: Duration::ZERO,
+            events: Rng::new(seed ^ 0x5DEE_CE66_D1CE_4E5B),
+            surprises: params.surprises,
+            show: None,
+            next_show: 0,
+            reversed: false,
+            heading: 1.0,
         };
+        world.next_show = world.show_gap();
         // Start in the state the respawn keeps (see `respawn`): depths spread
         // evenly over the range, flyers spread evenly over the view.
         let food = (0..params.count)
@@ -404,16 +505,22 @@ impl World {
                     }
                     Style::Level => toward(position) * level,
                 };
+                let chn = self.show.is_some_and(|s| s.kind == ShowKind::Chn);
+                let led = if chn && f.display != Display::Off {
+                    Led::Chn
+                } else {
+                    f.display.led()
+                };
                 FlyerInstance {
                     position,
                     orientation,
-                    scale: self.scale,
+                    scale: self.scale * f.size,
                     door_angle: door_angle(interpolate_phase(f.prev_flap, f.flap, alpha)),
                     turntable_phase: interpolate_phase(f.prev_turntable, f.turntable, alpha),
                     color: f.color,
                     shape: f.shape,
                     kind: f.kind,
-                    led: f.display.led(),
+                    led,
                 }
             })
             .collect()
@@ -429,6 +536,9 @@ impl World {
     /// it.
     fn step(&mut self) {
         let dt = TIME_STEP.as_secs_f32();
+        self.run_shows(dt);
+        let (sign, angle) = self.motion();
+        let (cos, sin) = (angle.cos(), angle.sin());
         // Where food bursts out this step: the position and the velocity of
         // each microwave whose timer reached zero.
         let mut bursts = Vec::new();
@@ -436,7 +546,9 @@ impl World {
         for i in 0..self.flyers.len() {
             let f = &mut self.flyers[i];
             f.prev_position = f.position;
-            f.position = f.position + f.velocity.scale(dt);
+            let v = f.velocity;
+            let heading = Vec3::new(v.x * cos - v.y * sin, v.x * sin + v.y * cos, v.z);
+            f.position = f.position + heading.scale(sign * dt);
             f.prev_spin = f.spin;
             f.spin = wrap_phase(f.spin + f.spin_rate * dt);
             f.prev_flap = f.flap;
@@ -455,10 +567,11 @@ impl World {
                 Display::End(steps) => f.display = Display::End(steps - 1),
                 Display::Off | Display::Clock => {}
             }
-            // Flyers leave through the left and the bottom of the view.
-            let (p, temporary) = (f.position, f.temporary);
+            // Flyers leave through the left and the bottom of the view, or
+            // the right and the top when they fly back.
+            let (p, temporary, size) = (f.position, f.temporary, f.size);
             let food = matches!(f.kind, Kind::Food(_));
-            if self.outside(p) {
+            if self.outside(p, size) {
                 if temporary {
                     left += 1;
                 } else {
@@ -468,7 +581,7 @@ impl World {
         }
         if left > 0 {
             let mut flyers = std::mem::take(&mut self.flyers);
-            flyers.retain(|f| !(f.temporary && self.outside(f.position)));
+            flyers.retain(|f| !(f.temporary && self.outside(f.position, f.size)));
             self.flyers = flyers;
         }
         for (position, velocity) in bursts {
@@ -479,11 +592,16 @@ impl World {
         }
     }
 
-    /// Whether a flyer centered at `p` has left the view through the left
-    /// or the bottom: its bounding sphere is fully outside.
-    fn outside(&self, p: Vec3) -> bool {
-        let (hx, hy) = self.half_extents(-p.z);
-        p.x < -hx || p.y < -hy
+    /// Whether a flyer of `size` centered at `p` has left the view through
+    /// the left or the bottom (the right or the top when the flyers fly
+    /// back): its bounding sphere is fully outside.
+    fn outside(&self, p: Vec3, size: f32) -> bool {
+        let (hx, hy) = self.extents(-p.z, size);
+        if self.motion().0 >= 0.0 {
+            p.x < -hx || p.y < -hy
+        } else {
+            p.x > hx || p.y > hy
+        }
     }
 
     /// A new timer in steps: a whole number of seconds in [`TIMER_SECONDS`].
@@ -513,9 +631,15 @@ impl World {
     /// Half width and half height of the area where a flyer at `depth` can
     /// touch the view: its center is within `[-x, x]` and `[-y, y]`.
     fn half_extents(&self, depth: f32) -> (f32, f32) {
+        self.extents(depth, 1.0)
+    }
+
+    /// [`World::half_extents`] for a flyer of `size` times the bounding
+    /// sphere.
+    fn extents(&self, depth: f32, size: f32) -> (f32, f32) {
         (
-            depth * self.tan_x + self.margin_x,
-            depth * self.tan_y + self.margin_y,
+            depth * self.tan_x + self.margin_x * size,
+            depth * self.tan_y + self.margin_y * size,
         )
     }
 
@@ -560,7 +684,19 @@ impl World {
         } else {
             (hx, hy - (u - top) / 2.0)
         };
-        self.spawn(Vec3::new(x, y, -depth), food)
+        // Flying back, flyers enter at the bottom or the left (D-4).
+        let back = if self.motion().0 < 0.0 { -1.0 } else { 1.0 };
+        let flyer = self.spawn(Vec3::new(back * x, back * y, -depth), food);
+        if !food && self.events.next_f32() < FOLLOWER_CHANCE {
+            // O-21: a small microwave behind, at the same depth and speed.
+            let ahead = flyer.velocity.normalized();
+            let behind = flyer.position + ahead.scale(-back * FOLLOWER_GAP * self.scale);
+            let mut follower = self.spawn_extra(behind, false);
+            follower.velocity = flyer.velocity;
+            follower.size = FOLLOWER_SIZE;
+            self.flyers.push(follower);
+        }
+        flyer
     }
 
     /// A new flyer at `position` with fresh random motion and looks: a
@@ -583,6 +719,12 @@ impl World {
             (Kind::Food(food), Shape::Standard)
         } else {
             (Kind::Microwave, shape)
+        };
+        // E-01, from the other sequence so that the draws above stay.
+        let color = if !food && self.surprises && self.events.next_f32() < GOLD_CHANCE {
+            GOLD
+        } else {
+            color
         };
         let display = if food {
             Display::Off
@@ -618,7 +760,189 @@ impl World {
             kind,
             display,
             temporary: false,
+            size: 1.0,
         }
+    }
+
+    /// A temporary flyer at `position` drawn from the sequence of the shows,
+    /// so that the flyers that keep flying are drawn as before (N-02).
+    fn spawn_extra(&mut self, position: Vec3, food: bool) -> Flyer {
+        let seed = self.events.next_u64();
+        let kept = std::mem::replace(&mut self.rng, Rng::new(seed));
+        let mut flyer = self.spawn(position, food);
+        self.rng = kept;
+        flyer.temporary = true;
+        flyer
+    }
+
+    /// Tells the world the local date, before it is advanced: on the
+    /// reversed day (E-06, [`crate::theme::reversed_day`]), everything
+    /// turns around and flies to the right and up.
+    pub fn set_date(&mut self, date: Option<LocalDate>) {
+        let on = crate::theme::reversed_day(date, self.surprises);
+        self.set_reversed(on);
+    }
+
+    /// Asks for the reversed day or not; it also needs `extras.surprises`.
+    fn set_reversed(&mut self, on: bool) {
+        self.reversed = on;
+    }
+
+    /// How much light falls on the bodies and the food, from 0 to 1: below
+    /// 1 during a silhouette (O-28). Callers multiply the light of the time
+    /// of day by it.
+    pub fn light(&self) -> f32 {
+        let Some(show) = self.show.filter(|s| s.kind == ShowKind::Silhouette) else {
+            return 1.0;
+        };
+        let t = show.seconds();
+        let dark = if t < 2.0 {
+            t / 2.0
+        } else if t < 8.0 {
+            1.0
+        } else {
+            (10.0 - t) / 2.0
+        };
+        1.0 - (1.0 - SILHOUETTE_LIGHT) * dark.clamp(0.0, 1.0)
+    }
+
+    /// How the flyers move now: a factor on their velocity (1 forward, -1
+    /// back) and the angle in radians their heading is turned by, about the
+    /// line of sight.
+    fn motion(&self) -> (f32, f32) {
+        let mut sign = self.heading;
+        let mut angle = 0.0;
+        if let Some(show) = self.show {
+            let t = show.seconds();
+            match show.kind {
+                ShowKind::Reverse => {
+                    sign *= if t < 1.0 {
+                        (PI * t).cos()
+                    } else if t < 3.0 {
+                        -1.0
+                    } else {
+                        -(PI * (t - 3.0)).cos()
+                    };
+                }
+                ShowKind::Loop => {
+                    let x = (t / 12.0).clamp(0.0, 1.0);
+                    angle = TAU * x * x * (3.0 - 2.0 * x);
+                }
+                _ => {}
+            }
+        }
+        (sign, angle)
+    }
+
+    /// Runs the schedule of the shows and turns the heading for the
+    /// reversed day, once a step.
+    fn run_shows(&mut self, dt: f32) {
+        let target = if self.reversed && self.surprises {
+            -1.0
+        } else {
+            1.0
+        };
+        let turn = HEADING_RATE * dt;
+        self.heading = if self.heading < target {
+            (self.heading + turn).min(target)
+        } else {
+            (self.heading - turn).max(target)
+        };
+        match self.show {
+            Some(mut show) => {
+                show.step += 1;
+                if show.step >= show.steps {
+                    self.show = None;
+                    self.next_show = self.show_gap();
+                } else {
+                    self.show = Some(show);
+                }
+            }
+            None if self.next_show == 0 => {
+                let kind = self.pick_show();
+                self.start_show(kind);
+            }
+            None => self.next_show -= 1,
+        }
+    }
+
+    /// The shows that may come: all of them, or only those that are not
+    /// surprises when `extras.surprises` is off.
+    fn shows(&self) -> impl Iterator<Item = &'static (ShowKind, f32, f32)> {
+        let surprises = self.surprises;
+        SHOWS
+            .iter()
+            .filter(move |s| surprises || !s.0.is_surprise())
+    }
+
+    /// A show drawn by how often each comes.
+    fn pick_show(&mut self) -> ShowKind {
+        let total: f32 = self.shows().map(|s| s.1).sum();
+        let mut u = self.events.next_f32() * total;
+        let mut last = ShowKind::FoodLine;
+        for &(kind, rate, _) in self.shows() {
+            if u < rate {
+                return kind;
+            }
+            u -= rate;
+            last = kind;
+        }
+        last
+    }
+
+    /// Steps until the next show: uniform up to twice the average gap, so
+    /// that the shows come at their rates on average.
+    fn show_gap(&mut self) -> u32 {
+        let total: f32 = self.shows().map(|s| s.1).sum();
+        let mean = 60.0 * STEPS_PER_SECOND as f32 / total;
+        self.events.range_f32(0.0, 2.0 * mean) as u32
+    }
+
+    /// Starts `kind` now.
+    fn start_show(&mut self, kind: ShowKind) {
+        let seconds = SHOWS.iter().find(|s| s.0 == kind).map_or(0.0, |s| s.2);
+        let back = if self.motion().0 < 0.0 { -1.0 } else { 1.0 };
+        match kind {
+            ShowKind::FoodLine => {
+                let depth = self.events.range_f32(DEPTH_RANGE.0, DEPTH_RANGE.1);
+                let start = self.entry(depth, 1.0);
+                let velocity = DIRECTION.scale(self.speed);
+                for k in 0..FOOD_LINE {
+                    let gap = DIRECTION.scale(-back * FOOD_LINE_GAP * self.scale * k as f32);
+                    let mut food = self.spawn_extra(start + gap, true);
+                    food.velocity = velocity;
+                    self.flyers.push(food);
+                }
+            }
+            ShowKind::Giant => {
+                let start = self.entry(GIANT_DEPTH, GIANT_SIZE);
+                let mut giant = self.spawn_extra(start, false);
+                giant.velocity = DIRECTION.scale(self.speed * GIANT_SPEED);
+                giant.size = GIANT_SIZE;
+                self.flyers.push(giant);
+            }
+            _ => {}
+        }
+        let steps = (seconds * STEPS_PER_SECOND as f32) as u32;
+        if steps == 0 {
+            self.show = None;
+            self.next_show = self.show_gap();
+        } else {
+            self.show = Some(Show {
+                kind,
+                step: 0,
+                steps,
+            });
+        }
+    }
+
+    /// A point where a flyer of `size` at `depth` enters: on the right side
+    /// of the view, from its upper part (the left side when flying back).
+    fn entry(&mut self, depth: f32, size: f32) -> Vec3 {
+        let (hx, hy) = self.extents(depth, size);
+        let y = self.events.range_f32(-0.2 * hy, 0.8 * hy);
+        let back = if self.motion().0 < 0.0 { -1.0 } else { 1.0 };
+        Vec3::new(back * hx, back * y, -depth)
     }
 }
 
@@ -709,13 +1033,20 @@ mod tests {
         }
     }
 
+    /// The microwaves and the food items that keep flying (not the
+    /// temporary ones).
     fn kinds(w: &World) -> (usize, usize) {
-        let food = w
-            .instances()
-            .iter()
-            .filter(|i| matches!(i.kind, Kind::Food(_)))
+        let kept = w.flyers.iter().filter(|f| !f.temporary);
+        let food = kept
+            .clone()
+            .filter(|f| matches!(f.kind, Kind::Food(_)))
             .count();
-        (w.instances().len() - food, food)
+        (kept.count() - food, food)
+    }
+
+    /// How many flyers keep flying (not the temporary ones).
+    fn kept(w: &World) -> usize {
+        w.flyers.iter().filter(|f| !f.temporary).count()
     }
 
     #[test]
@@ -858,6 +1189,7 @@ mod tests {
             kind: Kind::Microwave,
             display: Display::Clock,
             temporary: false,
+            size: 1.0,
         }
     }
 
@@ -1046,6 +1378,306 @@ mod tests {
         assert!(food.iter().all(|i| i.shape == Shape::Standard));
     }
 
+    // Plan 0014: the shows, the gold microwave, the followers and the
+    // reversed day.
+
+    /// A world of the default parameters whose own shows never start.
+    fn show_world(seed: u64) -> World {
+        let mut w = World::new(seed, ASPECT, SimParams::default(), Style::Tumbling);
+        w.next_show = u32::MAX;
+        w
+    }
+
+    #[test]
+    fn shows_are_picked_by_their_rates_and_surprises_only_when_on() {
+        let mut w = show_world(3);
+        let mut seen = [0u32; SHOWS.len()];
+        for _ in 0..60_000 {
+            let kind = w.pick_show();
+            seen[SHOWS.iter().position(|s| s.0 == kind).unwrap()] += 1;
+        }
+        let total: f32 = SHOWS.iter().map(|s| s.1).sum();
+        for (i, (kind, rate, _)) in SHOWS.iter().enumerate() {
+            let share = seen[i] as f32 / 60_000.0;
+            assert!((share - rate / total).abs() < 0.01, "{kind:?}: {share}");
+        }
+        let mut off = World::new(
+            3,
+            ASPECT,
+            SimParams {
+                surprises: false,
+                ..SimParams::default()
+            },
+            Style::Tumbling,
+        );
+        for _ in 0..10_000 {
+            let kind = off.pick_show();
+            assert!(!kind.is_surprise(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn the_gap_between_shows_averages_the_inverse_of_the_total_rate() {
+        let mut w = show_world(5);
+        let n = 20_000;
+        let sum: f64 = (0..n).map(|_| f64::from(w.show_gap())).sum();
+        let mean_minutes = sum / f64::from(n) / f64::from(STEPS_PER_SECOND) / 60.0;
+        let total: f32 = SHOWS.iter().map(|s| s.1).sum();
+        let expected = 1.0 / f64::from(total);
+        assert!(
+            (mean_minutes / expected - 1.0).abs() < 0.03,
+            "{mean_minutes}"
+        );
+    }
+
+    #[test]
+    fn shows_start_one_at_a_time_and_end() {
+        let mut w = World::new(7, ASPECT, SimParams::default(), Style::Tumbling);
+        let mut started = 0;
+        let mut last = None;
+        for _ in 0..(STEPS_PER_SECOND * 60 * 120) {
+            w.step();
+            let now = w.show.map(|s| s.kind);
+            if now.is_some() && now != last {
+                started += 1;
+            }
+            last = now;
+        }
+        // About 0.66 shows a minute over two hours; this counts those that
+        // last (the reversal, Chn, the loop and the silhouette), about 0.39
+        // a minute.
+        assert!((30..65).contains(&started), "{started}");
+    }
+
+    #[test]
+    fn a_reversal_stops_the_flyers_turns_them_back_and_restores_them() {
+        let mut w = show_world(11);
+        w.start_show(ShowKind::Reverse);
+        let x0: Vec<f32> = w.flyers.iter().map(|f| f.position.x).collect();
+        run_steps(&mut w, STEPS_PER_SECOND * 2);
+        // At the middle of the hold the flyers move right and up.
+        let before: Vec<Vec3> = w.flyers.iter().map(|f| f.position).collect();
+        w.step();
+        for (f, b) in w.flyers.iter().zip(&before) {
+            if !f.temporary && f.prev_position == *b {
+                assert!(f.position.x > b.x && f.position.y > b.y, "{f:?}");
+            }
+        }
+        run_steps(&mut w, STEPS_PER_SECOND * 3);
+        assert!(w.show.is_none());
+        assert!((w.motion().0 - 1.0).abs() < 1e-6);
+        assert_eq!(x0.len(), 16);
+        assert_eq!(w.flyers.iter().filter(|f| !f.temporary).count(), 16);
+    }
+
+    #[test]
+    fn a_reversed_day_flies_right_and_up_and_enters_at_the_left_or_the_bottom() {
+        let mut w = show_world(13);
+        w.set_date(Some(LocalDate {
+            year: 2027,
+            month: 4,
+            day: 1,
+        }));
+        run_steps(&mut w, STEPS_PER_SECOND * 2);
+        assert!((w.motion().0 + 1.0).abs() < 1e-6);
+        for _ in 0..200 {
+            let f = w.respawn(false);
+            let (hx, hy) = w.extents(-f.position.z, 1.0);
+            assert!(
+                (f.position.x + hx).abs() < 1e-3 || (f.position.y + hy).abs() < 1e-3,
+                "{f:?}"
+            );
+        }
+        run_steps(&mut w, STEPS_PER_SECOND * 120);
+        assert_eq!(w.flyers.iter().filter(|f| !f.temporary).count(), 16);
+        for f in &w.flyers {
+            let (hx, hy) = w.extents(-f.position.z, f.size);
+            assert!(f.position.x.abs() <= hx + 0.1 && f.position.y.abs() <= hy + 0.1);
+        }
+        w.set_reversed(false);
+        run_steps(&mut w, STEPS_PER_SECOND * 2);
+        assert!((w.motion().0 - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_reversed_day_needs_the_surprises() {
+        let mut w = World::new(
+            13,
+            ASPECT,
+            SimParams {
+                surprises: false,
+                ..SimParams::default()
+            },
+            Style::Tumbling,
+        );
+        w.set_reversed(true);
+        run_steps(&mut w, STEPS_PER_SECOND * 2);
+        assert!((w.motion().0 - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_loop_turns_the_heading_once_around_and_back() {
+        let mut w = show_world(17);
+        w.start_show(ShowKind::Loop);
+        let mut most = 0.0f32;
+        for _ in 0..(STEPS_PER_SECOND * 12) {
+            w.step();
+            most = most.max(w.motion().1);
+        }
+        assert!((most - TAU).abs() < 0.01, "{most}");
+        w.step();
+        assert!(w.show.is_none());
+        assert_eq!(w.motion(), (1.0, 0.0));
+    }
+
+    #[test]
+    fn chn_shows_on_every_lit_led_for_about_two_seconds() {
+        let mut w = World::new(19, ASPECT, timers(200, ClockMode::Mixed), Style::Tumbling);
+        w.next_show = u32::MAX;
+        w.start_show(ShowKind::Chn);
+        run_steps(&mut w, STEPS_PER_SECOND);
+        for i in w.instances() {
+            if i.kind == Kind::Microwave && i.shape != Shape::Dial {
+                assert_eq!(i.led, Led::Chn);
+            } else {
+                assert_eq!(i.led, Led::Off);
+            }
+        }
+        run_steps(&mut w, STEPS_PER_SECOND * 2);
+        assert!(w.instances().iter().all(|i| i.led != Led::Chn));
+        let mut dark = World::new(
+            19,
+            ASPECT,
+            SimParams {
+                clock_enabled: false,
+                ..timers(50, ClockMode::Mixed)
+            },
+            Style::Tumbling,
+        );
+        dark.start_show(ShowKind::Chn);
+        dark.step();
+        assert!(dark.instances().iter().all(|i| i.led == Led::Off));
+    }
+
+    #[test]
+    fn a_silhouette_darkens_the_bodies_and_brings_them_back() {
+        let mut w = show_world(23);
+        assert_eq!(w.light(), 1.0);
+        w.start_show(ShowKind::Silhouette);
+        run_steps(&mut w, STEPS_PER_SECOND * 5);
+        assert!(w.light() < 0.06, "{}", w.light());
+        run_steps(&mut w, STEPS_PER_SECOND * 6);
+        assert!(w.show.is_none());
+        assert_eq!(w.light(), 1.0);
+    }
+
+    #[test]
+    fn a_food_line_and_a_giant_pass_as_temporary_flyers() {
+        let mut w = show_world(29);
+        let n = w.flyers.len();
+        w.start_show(ShowKind::FoodLine);
+        let line: Vec<&Flyer> = w.flyers[n..].iter().collect();
+        assert_eq!(line.len(), FOOD_LINE);
+        assert!(
+            line.iter()
+                .all(|f| f.temporary && matches!(f.kind, Kind::Food(_)))
+        );
+        assert!(line.windows(2).all(|p| p[0].velocity == p[1].velocity));
+        let mut w = show_world(29);
+        w.start_show(ShowKind::Giant);
+        w.next_show = u32::MAX;
+        let giant = w.flyers.last().unwrap();
+        assert!(giant.temporary && giant.kind == Kind::Microwave);
+        assert_eq!(giant.size, GIANT_SIZE);
+        assert!(-giant.position.z > DEPTH_RANGE.1);
+        assert!(-giant.position.z + BOUNDING_RADIUS * GIANT_SIZE < FAR);
+        // Temporary flyers leave and are removed.
+        run_steps(&mut w, STEPS_PER_SECOND * 300);
+        assert!(
+            w.flyers
+                .iter()
+                .all(|f| !f.temporary || f.size != GIANT_SIZE)
+        );
+    }
+
+    #[test]
+    fn some_microwaves_bring_a_small_follower() {
+        let mut w = show_world(31);
+        let n = w.flyers.len();
+        let mut followers = 0;
+        for _ in 0..3000 {
+            let len = w.flyers.len();
+            let lead = w.respawn(false);
+            if w.flyers.len() > len {
+                followers += 1;
+                let f = w.flyers.last().unwrap();
+                assert!(f.temporary && f.kind == Kind::Microwave);
+                assert_eq!(f.size, FOLLOWER_SIZE);
+                assert_eq!(f.velocity, lead.velocity);
+                assert_eq!(f.position.z, lead.position.z);
+            }
+            w.flyers.truncate(n);
+        }
+        assert!((140..270).contains(&followers), "{followers}");
+        // Food never brings one.
+        for _ in 0..500 {
+            w.respawn(true);
+        }
+        assert_eq!(w.flyers.len(), n);
+    }
+
+    #[test]
+    fn gold_microwaves_are_rare_and_need_the_surprises() {
+        let count = |surprises: bool| {
+            let mut w = World::new(
+                37,
+                ASPECT,
+                SimParams {
+                    surprises,
+                    ..SimParams::default()
+                },
+                Style::Tumbling,
+            );
+            let n = w.flyers.len();
+            let mut gold = 0;
+            for _ in 0..40_000 {
+                if w.respawn(false).color == GOLD {
+                    gold += 1;
+                }
+                w.flyers.truncate(n);
+            }
+            gold
+        };
+        let on = count(true);
+        assert!((70..135).contains(&on), "{on}");
+        assert_eq!(count(false), 0);
+        const { assert!(GOLD < BODY_COLORS) };
+    }
+
+    #[test]
+    fn the_shows_do_not_change_the_draws_of_the_flyers() {
+        let looks = |surprises: bool| {
+            let mut w = World::new(
+                41,
+                ASPECT,
+                SimParams {
+                    surprises,
+                    ..SimParams::default()
+                },
+                Style::Tumbling,
+            );
+            let n = w.flyers.len();
+            (0..300)
+                .map(|_| {
+                    let f = w.respawn(false);
+                    w.flyers.truncate(n);
+                    (f.position, f.axis, f.shape, f.velocity)
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(looks(true), looks(false));
+    }
+
     #[test]
     fn every_body_color_is_used() {
         let w = World::new(31, ASPECT, params(200), Style::Tumbling);
@@ -1053,7 +1685,11 @@ mod tests {
         for i in w.instances() {
             seen[usize::from(i.color)] = true;
         }
-        assert!(seen.iter().all(|&s| s), "colors seen: {seen:?}");
+        // Gold is rare (plan 0014, E-01); every other color is seen.
+        assert!(
+            seen[..usize::from(GOLD)].iter().all(|&s| s),
+            "colors seen: {seen:?}"
+        );
     }
 
     #[test]
@@ -1483,7 +2119,7 @@ mod tests {
         let mut x_bins = [0_u32; 4];
         let mut y_bins = [0_u32; 4];
         let bin = |v: f32| ((v * 4.0) as usize).min(3);
-        for f in &w.flyers {
+        for f in w.flyers.iter().filter(|f| !f.temporary) {
             let d = depth_of(f.position);
             let (hx, hy) = w.half_extents(d);
             depth_bins[bin((d - lo) / (hi - lo))] += 1;
@@ -1605,7 +2241,8 @@ mod tests {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 300 * 20);
+        // The temporary flyers of plan 0014 are checked too.
+        assert!(checked >= 300 * 20, "{checked}");
         // Without the correction the sides would differ off the center.
         let corner = Vec3::new(10.0, 6.0, -15.0).scale(-1.0).normalized();
         assert!(!close(conjugate(level()).rotate(corner), want, 1e-2));
@@ -1795,6 +2432,8 @@ mod tests {
     #[test]
     fn clock_mode_shows_the_clock_on_every_microwave() {
         let mut w = World::new(79, ASPECT, timers(50, ClockMode::Clock), Style::Tumbling);
+        // No show of plan 0014: no food line, no `Chn`.
+        w.next_show = u32::MAX;
         for _ in 0..200 {
             w.advance(Duration::from_millis(100));
             for i in w.instances() {
@@ -1805,7 +2444,9 @@ mod tests {
                 };
                 assert_eq!(i.led, led);
             }
-            assert_eq!(w.flyers.len(), 50, "no burst without timers");
+            // The followers of plan 0014 come and go; nothing bursts.
+            assert_eq!(kept(&w), 50, "no burst without timers");
+            assert!(w.flyers.iter().all(|f| f.kind == Kind::Microwave));
         }
     }
 
@@ -1873,7 +2514,9 @@ mod tests {
             for _ in 0..300 {
                 w.advance(Duration::from_millis(100));
                 assert!(leds(&w).iter().all(|l| *l == Led::Off), "{mode:?}");
-                assert_eq!(w.flyers.len(), 33, "{mode:?}");
+                assert_eq!(kept(&w), 33, "{mode:?}");
+                let food = w.flyers.iter().filter(|f| matches!(f.kind, Kind::Food(_)));
+                assert!(food.filter(|f| f.temporary).all(|f| f.size == 1.0));
             }
         }
     }
