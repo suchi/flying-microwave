@@ -1710,7 +1710,7 @@ mod tests {
     }
 
     #[test]
-    fn a_food_line_and_a_giant_enter_at_the_right_from_its_upper_part() {
+    fn a_food_line_and_a_giant_enter_at_the_right_from_its_upper_part_or_at_the_left() {
         let mut w = show_world(47);
         for (depth, size) in [(DEPTH_RANGE.0, 1.0), (DEPTH_RANGE.1, GIANT_SIZE)] {
             let (hx, hy) = w.extents(depth, size);
@@ -1721,6 +1721,16 @@ mod tests {
                 let up = (p.y + hy) / (2.0 * hy);
                 assert!((0.4..=0.9).contains(&up), "{up}");
             }
+        }
+        // Flying back, at the left, from 10% to 60% of the height: the
+        // point reflection of the above (D-2-2).
+        w.heading = -1.0;
+        let (hx, hy) = w.extents(DEPTH_RANGE.0, 1.0);
+        for _ in 0..500 {
+            let p = w.entry(DEPTH_RANGE.0, 1.0);
+            assert!((p.x + hx).abs() < 1e-4, "{p:?}");
+            let up = (p.y + hy) / (2.0 * hy);
+            assert!((0.1..=0.6).contains(&up), "{up}");
         }
     }
 
