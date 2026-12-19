@@ -1659,6 +1659,45 @@ mod tests {
     }
 
     #[test]
+    fn a_follower_flies_behind_its_lead_both_ways() {
+        for heading in [1.0, -1.0] {
+            let mut w = show_world(43);
+            w.heading = heading;
+            let n = w.flyers.len();
+            let mut seen = 0;
+            for _ in 0..1000 {
+                let lead = w.respawn(false);
+                if w.flyers.len() > n {
+                    let f = w.flyers.last().unwrap();
+                    let d = f.position - lead.position;
+                    // Behind: against the way the lead moves now.
+                    let moving = lead.velocity.scale(heading);
+                    let along = d.x * moving.x + d.y * moving.y + d.z * moving.z;
+                    assert!(along < 0.0, "{heading}: {d:?}");
+                    seen += 1;
+                }
+                w.flyers.truncate(n);
+            }
+            assert!(seen > 20, "{seen}");
+        }
+    }
+
+    #[test]
+    fn a_food_line_and_a_giant_enter_at_the_right_from_its_upper_part() {
+        let mut w = show_world(47);
+        for (depth, size) in [(DEPTH_RANGE.0, 1.0), (DEPTH_RANGE.1, GIANT_SIZE)] {
+            let (hx, hy) = w.extents(depth, size);
+            for _ in 0..500 {
+                let p = w.entry(depth, size);
+                assert!((p.x - hx).abs() < 1e-4, "{p:?}");
+                // From 40% to 90% of the height, from the bottom (D-2-2).
+                let up = (p.y + hy) / (2.0 * hy);
+                assert!((0.4..=0.9).contains(&up), "{up}");
+            }
+        }
+    }
+
+    #[test]
     fn a_food_line_or_a_giant_lasts_until_it_has_passed() {
         for kind in [ShowKind::FoodLine, ShowKind::Giant] {
             let mut w = show_world(53);
