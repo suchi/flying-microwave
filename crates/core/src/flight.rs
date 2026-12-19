@@ -25,7 +25,7 @@ use std::f32::consts::TAU;
 use std::ops::RangeInclusive;
 use std::time::Duration;
 
-use std::f32::consts::PI;
+use std::f32::consts::FRAC_PI_2;
 
 use crate::clock::{ClockMode, Led, LocalDate};
 use crate::rng::Rng;
@@ -816,12 +816,14 @@ impl World {
             let t = show.seconds();
             match show.kind {
                 ShowKind::Reverse => {
+                    // Slows to a stop in one second, flies back for two and
+                    // returns in one (D-2), without a jerk at the joins.
                     sign *= if t < 1.0 {
-                        (PI * t).cos()
+                        (FRAC_PI_2 * t).cos()
                     } else if t < 3.0 {
-                        -1.0
+                        -(FRAC_PI_2 * (t - 1.0)).sin()
                     } else {
-                        -(PI * (t - 3.0)).cos()
+                        (FRAC_PI_2 * (t - 3.0)).sin()
                     };
                 }
                 ShowKind::Loop => {
@@ -1625,6 +1627,26 @@ mod tests {
             w.respawn(true);
         }
         assert_eq!(w.flyers.len(), n);
+    }
+
+    #[test]
+    fn a_reversal_takes_one_second_to_stop_two_back_and_one_to_return() {
+        let mut w = show_world(71);
+        w.start_show(ShowKind::Reverse);
+        let at = |w: &mut World, seconds: f32| {
+            w.show.as_mut().unwrap().step = (seconds * STEPS_PER_SECOND as f32) as u32;
+            w.motion().0
+        };
+        assert!((at(&mut w, 0.0) - 1.0).abs() < 1e-3);
+        assert!(at(&mut w, 0.5) > 0.5);
+        assert!(at(&mut w, 1.0).abs() < 1e-3);
+        assert!((at(&mut w, 2.0) + 1.0).abs() < 1e-3);
+        for t in [1.25, 1.5, 2.5, 2.75] {
+            assert!(at(&mut w, t) < 0.0, "{t}");
+        }
+        assert!(at(&mut w, 3.0).abs() < 1e-3);
+        assert!(at(&mut w, 3.5) > 0.5);
+        assert!((at(&mut w, 3.999) - 1.0).abs() < 1e-3);
     }
 
     #[test]
