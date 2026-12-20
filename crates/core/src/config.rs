@@ -44,6 +44,22 @@ pub struct Config {
     pub background: Background,
     /// The `[theme]` table (from v0.5.0).
     pub theme: Theme,
+    /// The `[extras]` table (from v0.5.0-alpha.5).
+    pub extras: Extras,
+}
+
+/// The `[extras]` table (plan 0014, D-1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Extras {
+    /// `extras.surprises`: the rare surprises of plan 0014; off, none of
+    /// them happens.
+    pub surprises: bool,
+}
+
+impl Default for Extras {
+    fn default() -> Self {
+        Self { surprises: true }
+    }
 }
 
 /// The `[theme]` table: seasonal themes (plan 0011, F-03).
@@ -274,6 +290,7 @@ impl Config {
             food_count: self.flight.food_count,
             clock_enabled: self.clock.enabled,
             clock_mode: self.clock.mode,
+            surprises: self.extras.surprises,
         }
     }
 }
@@ -347,6 +364,7 @@ impl Loaded {
         let clock = reader.table(&table, "clock");
         let background = reader.table(&table, "background");
         let theme = reader.table(&table, "theme");
+        let extras = reader.table(&table, "extras");
         let defaults = Config::default();
         let config = Config {
             flight: Flight {
@@ -428,6 +446,14 @@ impl Loaded {
                     "theme.seasonal",
                     Value::as_bool,
                     defaults.theme.seasonal,
+                ),
+            },
+            extras: Extras {
+                surprises: reader.choice(
+                    extras,
+                    "extras.surprises",
+                    Value::as_bool,
+                    defaults.extras.surprises,
                 ),
             },
         };
@@ -562,6 +588,12 @@ struct FileV1 {
     clock: ClockV1,
     background: BackgroundV1,
     theme: ThemeV1,
+    extras: ExtrasV1,
+}
+
+#[derive(Serialize)]
+struct ExtrasV1 {
+    surprises: bool,
 }
 
 #[derive(Serialize)]
@@ -635,6 +667,9 @@ pub fn to_toml(config: &Config) -> String {
         },
         theme: ThemeV1 {
             seasonal: config.theme.seasonal,
+        },
+        extras: ExtrasV1 {
+            surprises: config.extras.surprises,
         },
     };
     // Why the fallback: serializing plain numbers and strings does not fail,
@@ -759,7 +794,8 @@ mod tests {
              [input]\nexit_sensitivity = \"high\"\n\
              [clock]\nenabled = false\nformat = \"12h\"\nmode = \"timer\"\n\
              [background]\ntime_of_day = false\n\
-             [theme]\nseasonal = false\n",
+             [theme]\nseasonal = false\n\
+             [extras]\nsurprises = false\n",
         );
         assert_eq!(
             c,
@@ -786,6 +822,7 @@ mod tests {
                 },
                 background: Background { time_of_day: false },
                 theme: Theme { seasonal: false },
+                extras: Extras { surprises: false },
             }
         );
     }
@@ -1009,6 +1046,22 @@ mod tests {
     }
 
     #[test]
+    fn extras_settings_are_read_and_fall_back() {
+        assert!(!config("[extras]\nsurprises = false").extras.surprises);
+        assert!(config("[extras]\nsurprises = true").extras.surprises);
+        for text in ["[extras]\nsurprises = 1", "extras = false"] {
+            let loaded = load(text);
+            assert_eq!(loaded.config.extras, Extras::default(), "{text}");
+            assert!(!loaded.notes.is_empty(), "{text}");
+        }
+        // A file of v0.5.0-alpha.4 has no [extras]: the default, without a
+        // note.
+        let loaded = load("schema_version = 4\n[theme]\nseasonal = false");
+        assert!(loaded.config.extras.surprises);
+        assert!(loaded.notes.is_empty(), "{:?}", loaded.notes);
+    }
+
+    #[test]
     fn theme_settings_are_read_and_fall_back() {
         assert!(!config("[theme]\nseasonal = false").theme.seasonal);
         assert!(config("[theme]\nseasonal = true").theme.seasonal);
@@ -1155,7 +1208,10 @@ mod tests {
              time_of_day = true\n\
              \n\
              [theme]\n\
-             seasonal = true\n"
+             seasonal = true\n\
+             \n\
+             [extras]\n\
+             surprises = true\n"
         );
     }
 
@@ -1184,6 +1240,7 @@ mod tests {
             },
             background: Background { time_of_day: false },
             theme: Theme { seasonal: false },
+            extras: Extras { surprises: false },
         };
         let loaded = load(&to_toml(&c));
         assert_eq!(loaded.config, c);
@@ -1204,7 +1261,8 @@ mod tests {
     fn flight_settings_become_the_simulation_parameters() {
         let c = config(
             "[flight]\ncount = 20\nspeed = 2.5\nscale = 0.5\nfood_count = 7\n\
-             [clock]\nenabled = false\nmode = \"timer\"",
+             [clock]\nenabled = false\nmode = \"timer\"\n\
+             [extras]\nsurprises = false",
         );
         assert_eq!(
             c.sim_params(),
@@ -1215,6 +1273,7 @@ mod tests {
                 food_count: 7,
                 clock_enabled: false,
                 clock_mode: ClockMode::Timer,
+                surprises: false,
             }
         );
         assert_eq!(Config::default().sim_params(), SimParams::default());

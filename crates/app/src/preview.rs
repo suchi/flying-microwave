@@ -266,6 +266,7 @@ impl PreviewApp {
             self.retry_at = Some(self.started + at);
             return;
         }
+        world.set_date(Some(date));
         if let Some(last) = self.last_frame {
             world.advance(now - last);
         }
@@ -280,7 +281,7 @@ impl PreviewApp {
             &world.instances(),
             clock_mask,
             background,
-            body_light,
+            body_light * world.light(),
             signal_wait,
         );
         // Incident 0035, plan 0005, D-24 (6): counted by the app, which

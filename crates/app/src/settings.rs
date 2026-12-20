@@ -682,6 +682,15 @@ impl SettingsApp {
                 ui.checkbox(&mut theme.seasonal, "");
             },
         );
+        let extras = &mut self.form.extras;
+        row(
+            ui,
+            "Surprises",
+            Some("Rare surprises now and then."),
+            |ui| {
+                ui.checkbox(&mut extras.surprises, "");
+            },
+        );
     }
 
     fn about(&self, ui: &mut Ui) {

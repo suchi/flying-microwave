@@ -29,8 +29,8 @@ pub const BODY_SVGS: [&str; Shape::ALL.len()] = [
 ];
 
 /// The color applied to the body, in the order of [`FlyerInstance::color`]:
-/// silver, graphite, white, mint and cream (8-bit RGB; plan 0013, E-6 and
-/// E-8). The faces show it at the top of their gradient and 0.77 of it at
+/// silver, graphite, white, mint, cream (8-bit RGB; plan 0013, E-6 and
+/// E-8) and gold (plan 0014, E-01). The faces show it at the top of their gradient and 0.77 of it at
 /// the bottom ([`NEUTRAL_GRADIENT`]).
 pub const TINTS: [[u8; 3]; BODY_COLORS as usize] = [
     [172, 179, 194],
@@ -38,6 +38,7 @@ pub const TINTS: [[u8; 3]; BODY_COLORS as usize] = [
     [242, 246, 253],
     [158, 233, 219],
     [244, 234, 208],
+    [232, 190, 72],
 ];
 
 /// The gray at the bottom of the neutral body gradient (0.77 of white).

@@ -8,7 +8,9 @@ updated (docs/incidents/0049-settings-item-missing-from-user-readme.md).
 Every label of a row of the settings window (the second argument of `row` in
 crates/app/src/settings.rs) must appear, ignoring case, in both the Japanese
 ("### 設定") and the English ("### Settings") settings sections of the README.
-This only checks that each item is named; whether the description is right
+The switch of the hidden extras (HIDDEN) is the one exception: the README
+must not name it anywhere. This only
+checks that each item is named; whether the description is right
 is left to the review.
 """
 
@@ -28,6 +30,11 @@ SECTIONS = ("### 設定", "### Settings")
 # The window has had at least these rows since v0.3.0; fewer means that ROW
 # no longer matches the code.
 MIN_ROWS = 10
+# Labels the user README must not name anywhere, ignoring case: the switch
+# of the hidden extras (`extras.surprises`). AGENTS.md ("ドキュメント") keeps the hidden extras and
+# this switch out of the documents for users
+# (docs/incidents/0054-readme-check-against-hidden-extras.md).
+HIDDEN = {"Surprises"}
 
 
 def labels(source):
@@ -49,7 +56,7 @@ def section(readme, heading):
 
 
 def errors(source, readme):
-    """What is missing from the settings sections of `readme`."""
+    """What is missing from the settings sections of `readme`, and the hidden items it names."""
     found = []
     rows = labels(source)
     if len(rows) < MIN_ROWS:
@@ -65,8 +72,13 @@ def errors(source, readme):
             found.append(f"no {heading!r} section in the README")
             continue
         for label in rows:
+            if label in HIDDEN:
+                continue
             if label.lower() not in text.lower():
                 found.append(f"{heading!r} does not name the item {label!r}")
+    for label in sorted(HIDDEN):
+        if label.lower() in readme.lower():
+            found.append(f"the README names the hidden item {label!r}")
     return found
 
 
@@ -107,6 +119,16 @@ class FunctionTest(unittest.TestCase):
         readme = "### 設定\n\nSpeed One space\n\n### Settings\n\nSpeed One space\n"
         self.assertEqual(len(errors(self.SOURCE, readme)), 1)
         self.assertIn("only 2 rows", errors(self.SOURCE, readme)[0])
+
+    def test_the_switch_of_the_hidden_extras_is_not_required(self):
+        source = 'row(ui, "Speed", None, |ui| {});' * MIN_ROWS + 'row(ui, "Surprises", None, |ui| {});'
+        readme = "### 設定\n\nSpeed\n\n### Settings\n\nSpeed\n"
+        self.assertEqual(errors(source, readme), [])
+
+    def test_the_switch_of_the_hidden_extras_named_anywhere_is_reported(self):
+        source = 'row(ui, "Speed", None, |ui| {});' * MIN_ROWS
+        readme = "Rare surprises.\n\n### 設定\n\nSpeed\n\n### Settings\n\nSpeed\n"
+        self.assertEqual(errors(source, readme), ["the README names the hidden item 'Surprises'"])
 
     def test_a_missing_section_is_reported(self):
         source = 'row(ui, "Speed", None, |ui| {});' * MIN_ROWS

@@ -368,6 +368,7 @@ impl StandaloneApp {
             self.retry_at = Some(self.started + at);
             return;
         }
+        world.set_date(Some(date));
         if let Some(last) = self.last_frame {
             world.advance(now - last);
         }
@@ -382,7 +383,7 @@ impl StandaloneApp {
             &world.instances(),
             clock_mask,
             background,
-            body_light,
+            body_light * world.light(),
             signal_wait,
         );
         if let Some(took) = target
