@@ -131,6 +131,10 @@ const DOLLY_EDGE: f32 = 4.0;
 /// Seconds an alignment takes to turn the flyers in and out (plan 0015,
 /// D-1).
 const ALIGN_EDGE: f32 = 2.0;
+/// A formation (E-04): how many microwaves, and how far apart its rows and
+/// sides are, in body heights (plan 0015, D-1).
+const FORMATION: usize = 5;
+const FORMATION_GAP: f32 = 2.5;
 
 /// A show of plan 0014: something that happens to the whole view for a
 /// while, one at a time (D-3).
@@ -159,25 +163,33 @@ enum ShowKind {
     /// O-17 (plan 0015): every tumbling flyer turns to the same facing for
     /// a while.
     Align,
+    /// E-04 (plan 0015): five microwaves pass in a V.
+    Formation,
 }
 
 impl ShowKind {
     /// Whether `extras.surprises` turns this show off (D-1).
     fn is_surprise(self) -> bool {
-        matches!(self, ShowKind::Reverse | ShowKind::Chn)
+        matches!(
+            self,
+            ShowKind::Reverse | ShowKind::Chn | ShowKind::Formation
+        )
     }
 
     /// Whether the show brings flyers and lasts until they have passed
     /// (D-3).
     fn brings_flyers(self) -> bool {
-        matches!(self, ShowKind::FoodLine | ShowKind::Giant)
+        matches!(
+            self,
+            ShowKind::FoodLine | ShowKind::Giant | ShowKind::Formation
+        )
     }
 }
 
 /// Each show, how often it comes (times a minute on average) and how long
 /// it lasts in seconds; 0 brings flyers and lasts until they have crossed
 /// the view (plan 0014, D-2 and D-3).
-const SHOWS: [(ShowKind, f32, f32); 10] = [
+const SHOWS: [(ShowKind, f32, f32); 11] = [
     (ShowKind::Reverse, 1.0 / 12.0, 4.0),
     (ShowKind::Chn, 1.0 / 8.0, 2.0),
     (ShowKind::FoodLine, 1.0 / 6.0, 0.0),
@@ -188,6 +200,7 @@ const SHOWS: [(ShowKind, f32, f32); 10] = [
     (ShowKind::Mirror, 1.0 / 10.0, 12.0),
     (ShowKind::Dolly, 1.0 / 8.0, 12.0),
     (ShowKind::Align, 1.0 / 8.0, 10.0),
+    (ShowKind::Formation, 1.0 / 10.0, 0.0),
 ];
 
 /// The running show and how far it is.
@@ -1066,6 +1079,24 @@ impl World {
                 giant.show = true;
                 self.flyers.push(giant);
             }
+            ShowKind::Formation => {
+                // E-04: a lead and rows of two behind it, one on each side.
+                let depth = self.events.range_f32(DEPTH_RANGE.0, DEPTH_RANGE.1);
+                let lead = self.entry(depth, 1.0);
+                let velocity = DIRECTION.scale(self.speed);
+                let side = Vec3::new(-DIRECTION.y, DIRECTION.x, 0.0);
+                let gap = FORMATION_GAP * self.scale;
+                for k in 0..FORMATION {
+                    let row = k.div_ceil(2) as f32;
+                    let sign = if k % 2 == 1 { 1.0 } else { -1.0 };
+                    let at =
+                        lead + DIRECTION.scale(-back * row * gap) + side.scale(sign * row * gap);
+                    let mut microwave = self.spawn_extra(at, false);
+                    microwave.velocity = velocity;
+                    microwave.show = true;
+                    self.flyers.push(microwave);
+                }
+            }
             ShowKind::Mirror => {
                 // Every other flyer that keeps flying (plan 0015, D-1).
                 let mut odd = false;
@@ -1870,7 +1901,7 @@ mod tests {
 
     #[test]
     fn a_food_line_or_a_giant_lasts_until_it_has_passed() {
-        for kind in [ShowKind::FoodLine, ShowKind::Giant] {
+        for kind in [ShowKind::FoodLine, ShowKind::Giant, ShowKind::Formation] {
             let mut w = show_world(53);
             w.start_show(kind);
             w.next_show = 0;
@@ -2106,6 +2137,31 @@ mod tests {
         for _ in 0..5000 {
             assert_ne!(level.pick_show(), ShowKind::Align);
         }
+    }
+
+    #[test]
+    fn a_formation_flies_five_microwaves_in_a_v() {
+        let mut w = show_world(103);
+        let n = w.flyers.len();
+        w.start_show(ShowKind::Formation);
+        let v: Vec<Flyer> = w.flyers[n..].to_vec();
+        assert_eq!(v.len(), FORMATION);
+        assert!(ShowKind::Formation.is_surprise());
+        let lead = v[0];
+        let ahead = lead.velocity.normalized();
+        let side = Vec3::new(-ahead.y, ahead.x, 0.0);
+        for (k, f) in v.iter().enumerate() {
+            assert!(f.temporary && f.show && f.kind == Kind::Microwave);
+            assert_eq!(f.velocity, lead.velocity);
+            assert_eq!(f.position.z, lead.position.z);
+            let d = f.position - lead.position;
+            // Rows of two behind the lead, one on each side (D-1).
+            let row = k.div_ceil(2) as f32;
+            let gap = FORMATION_GAP * w.scale;
+            assert!((d.dot(ahead) + row * gap).abs() < 1e-3, "{k}: {d:?}");
+            assert!((d.dot(side).abs() - row * gap).abs() < 1e-3, "{k}: {d:?}");
+        }
+        assert!(v[1].position.dot(side) != v[2].position.dot(side));
     }
 
     #[test]
