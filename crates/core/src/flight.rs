@@ -122,6 +122,8 @@ const SILHOUETTE_LIGHT: f32 = 0.05;
 const HEADING_RATE: f32 = 2.0;
 /// Seconds an orbit takes to turn the flyers in and out (plan 0015, D-1).
 const ORBIT_EDGE: f32 = 2.0;
+/// Seconds a mirror takes to turn the flyers over and back (plan 0015, D-1).
+const MIRROR_EDGE: f32 = 2.0;
 
 /// A show of plan 0014: something that happens to the whole view for a
 /// while, one at a time (D-3).
@@ -142,6 +144,9 @@ enum ShowKind {
     /// O-18, the rest (plan 0015): everything circles the center of the
     /// view for a while.
     Orbit,
+    /// O-28, the rest (plan 0015): every other flyer flies mirrored left
+    /// for right, so that the flow is symmetric.
+    Mirror,
 }
 
 impl ShowKind {
@@ -160,7 +165,7 @@ impl ShowKind {
 /// Each show, how often it comes (times a minute on average) and how long
 /// it lasts in seconds; 0 brings flyers and lasts until they have crossed
 /// the view (plan 0014, D-2 and D-3).
-const SHOWS: [(ShowKind, f32, f32); 7] = [
+const SHOWS: [(ShowKind, f32, f32); 8] = [
     (ShowKind::Reverse, 1.0 / 12.0, 4.0),
     (ShowKind::Chn, 1.0 / 8.0, 2.0),
     (ShowKind::FoodLine, 1.0 / 6.0, 0.0),
@@ -168,6 +173,7 @@ const SHOWS: [(ShowKind, f32, f32); 7] = [
     (ShowKind::Loop, 1.0 / 10.0, 12.0),
     (ShowKind::Silhouette, 1.0 / 12.0, 10.0),
     (ShowKind::Orbit, 1.0 / 10.0, 12.0),
+    (ShowKind::Mirror, 1.0 / 10.0, 12.0),
 ];
 
 /// The running show and how far it is.
@@ -378,6 +384,8 @@ struct Flyer {
     /// Brought by a show (the food line, the giant): the show lasts until
     /// every such flyer has left (D-3).
     show: bool,
+    /// Flies mirrored left for right while a mirror runs (plan 0015, O-28).
+    mirror: bool,
 }
 
 /// The LED display of a flyer, counted in steps.
@@ -604,7 +612,8 @@ impl World {
                 if temporary {
                     left += 1;
                 } else {
-                    self.flyers[i] = self.respawn(food);
+                    let mirror = self.flyers[i].mirror;
+                    self.flyers[i] = self.respawn_as(food, mirror);
                 }
             }
         }
@@ -679,6 +688,12 @@ impl World {
         )
     }
 
+    /// [`World::respawn_as`] for a flyer that is not mirrored.
+    #[cfg(test)]
+    fn respawn(&mut self, food: bool) -> Flyer {
+        self.respawn_as(food, false)
+    }
+
     /// A new flyer that enters the view at the top or the right.
     ///
     /// Within one depth this is the respawn of the 2D simulation of v0.2.0
@@ -702,7 +717,11 @@ impl World {
     /// rejection). The weight falls as the depth grows, and hx and hy grow
     /// at most in proportion to the depth, so at least DEPTH_RANGE.0 /
     /// DEPTH_RANGE.1 (about 0.38) of the draws are accepted.
-    fn respawn(&mut self, food: bool) -> Flyer {
+    ///
+    /// A flyer that flies mirrored during a mirror (plan 0015, O-28) enters
+    /// at the top or the left while it is turned over, and its follower
+    /// flies mirrored too.
+    fn respawn_as(&mut self, food: bool, mirror: bool) -> Flyer {
         let weight = |(hx, hy): (f32, f32)| 1.0 / hy + 2.0 / hx;
         let most = weight(self.half_extents(DEPTH_RANGE.0));
         let depth = loop {
@@ -722,14 +741,22 @@ impl World {
         };
         // Flying back, flyers enter at the bottom or the left (D-4).
         let back = if self.motion().0 < 0.0 { -1.0 } else { 1.0 };
-        let flyer = self.spawn(Vec3::new(back * x, back * y, -depth), food);
+        let over = if mirror && self.ramp_of(ShowKind::Mirror, MIRROR_EDGE) > 0.5 {
+            -1.0
+        } else {
+            1.0
+        };
+        let mut flyer = self.spawn(Vec3::new(over * back * x, back * y, -depth), food);
+        flyer.mirror = mirror;
         if !food && self.events.next_f32() < FOLLOWER_CHANCE {
             // O-21: a small microwave behind, at the same depth and speed.
-            let ahead = flyer.velocity.normalized();
+            let v = flyer.velocity.normalized();
+            let ahead = Vec3::new(over * v.x, v.y, v.z);
             let behind = flyer.position + ahead.scale(-back * FOLLOWER_GAP * self.scale);
             let mut follower = self.spawn_extra(behind, false);
             follower.velocity = flyer.velocity;
             follower.size = FOLLOWER_SIZE;
+            follower.mirror = mirror;
             self.flyers.push(follower);
         }
         flyer
@@ -798,6 +825,7 @@ impl World {
             temporary: false,
             size: 1.0,
             show: false,
+            mirror: false,
         }
     }
 
@@ -877,7 +905,11 @@ impl World {
     fn moving(&self, f: &Flyer) -> Vec3 {
         let (sign, angle) = self.motion();
         let (cos, sin) = (angle.cos(), angle.sin());
-        let v = f.velocity;
+        let mut v = f.velocity;
+        if f.mirror {
+            // O-28: left for right, turned over smoothly (plan 0015, D-1).
+            v.x *= 1.0 - 2.0 * self.ramp_of(ShowKind::Mirror, MIRROR_EDGE);
+        }
         let mut v = Vec3::new(v.x * cos - v.y * sin, v.x * sin + v.y * cos, v.z).scale(sign);
         if let Some(show) = self.show.filter(|s| s.kind == ShowKind::Orbit) {
             // O-18: toward the circle about the center, counterclockwise,
@@ -896,6 +928,13 @@ impl World {
             }
         }
         v
+    }
+
+    /// [`Show::ramp`] of the running show if it is `kind`, else 0.
+    fn ramp_of(&self, kind: ShowKind, edge: f32) -> f32 {
+        self.show
+            .filter(|s| s.kind == kind)
+            .map_or(0.0, |s| s.ramp(edge))
     }
 
     /// Runs the schedule of the shows and turns the heading for the
@@ -921,6 +960,9 @@ impl World {
                     show.step >= show.steps
                 };
                 if over {
+                    for f in &mut self.flyers {
+                        f.mirror = false;
+                    }
                     self.show = None;
                     self.next_show = self.show_gap();
                 } else {
@@ -995,6 +1037,14 @@ impl World {
                 giant.size = GIANT_SIZE;
                 giant.show = true;
                 self.flyers.push(giant);
+            }
+            ShowKind::Mirror => {
+                // Every other flyer that keeps flying (plan 0015, D-1).
+                let mut odd = false;
+                for f in self.flyers.iter_mut().filter(|f| !f.temporary) {
+                    f.mirror = odd;
+                    odd = !odd;
+                }
             }
             _ => {}
         }
@@ -1263,6 +1313,7 @@ mod tests {
             temporary: false,
             size: 1.0,
             show: false,
+            mirror: false,
         }
     }
 
@@ -1911,6 +1962,58 @@ mod tests {
     /// The velocity of a flyer when no show runs.
     fn w_moving_free(f: &Flyer) -> Vec3 {
         show_world(73).moving(f)
+    }
+
+    #[test]
+    fn a_mirror_turns_every_other_flyer_left_for_right_and_back() {
+        let mut w = show_world(83);
+        at_show(&mut w, ShowKind::Mirror, 6.0);
+        let kept: Vec<Flyer> = w.flyers.iter().filter(|f| !f.temporary).copied().collect();
+        let mirrored = kept.iter().filter(|f| f.mirror).count();
+        assert_eq!(mirrored, kept.len() / 2);
+        for (i, f) in kept.iter().enumerate() {
+            assert_eq!(f.mirror, i % 2 == 1);
+            let v = w.moving(f);
+            let x = if f.mirror {
+                -f.velocity.x
+            } else {
+                f.velocity.x
+            };
+            assert!(
+                (v.x - x).abs() < 1e-5 && (v.y - f.velocity.y).abs() < 1e-5,
+                "{v:?}"
+            );
+        }
+        // A mirrored flyer that comes back enters at the top or the left.
+        for _ in 0..200 {
+            let f = w.respawn_as(false, true);
+            let (hx, hy) = w.half_extents(-f.position.z);
+            assert!(f.mirror);
+            let top = (f.position.y - hy).abs() < 1e-4;
+            let left = (f.position.x + hx).abs() < 1e-4;
+            assert!(top || left, "{:?}", f.position);
+            w.flyers.truncate(kept.len());
+        }
+        // Then everything turns back and the marks are gone.
+        let mut w = show_world(83);
+        w.start_show(ShowKind::Mirror);
+        run_steps(&mut w, STEPS_PER_SECOND * 13);
+        assert!(w.show.is_none());
+        assert!(w.flyers.iter().all(|f| !f.mirror));
+    }
+
+    #[test]
+    fn a_mirrored_flyer_that_leaves_comes_back_mirrored() {
+        let mut w = show_world(89);
+        at_show(&mut w, ShowKind::Mirror, 3.0);
+        let i = w.flyers.iter().position(|f| f.mirror).unwrap();
+        let (hx, _) = w.half_extents(-w.flyers[i].position.z);
+        w.flyers[i].position.x = hx + 0.01;
+        w.flyers[i].position.y = 0.0;
+        w.step();
+        let f = w.flyers[i];
+        assert!(f.mirror);
+        assert!(f.position.x < hx, "{:?}", f.position);
     }
 
     #[test]
