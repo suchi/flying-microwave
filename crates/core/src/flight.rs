@@ -120,6 +120,8 @@ const GIANT_SPEED: f32 = 0.4;
 const SILHOUETTE_LIGHT: f32 = 0.05;
 /// How fast the heading turns around on the reversed day, per second.
 const HEADING_RATE: f32 = 2.0;
+/// Seconds an orbit takes to turn the flyers in and out (plan 0015, D-1).
+const ORBIT_EDGE: f32 = 2.0;
 
 /// A show of plan 0014: something that happens to the whole view for a
 /// while, one at a time (D-3).
@@ -137,6 +139,9 @@ enum ShowKind {
     Loop,
     /// O-28: the bodies turn into silhouettes.
     Silhouette,
+    /// O-18, the rest (plan 0015): everything circles the center of the
+    /// view for a while.
+    Orbit,
 }
 
 impl ShowKind {
@@ -155,13 +160,14 @@ impl ShowKind {
 /// Each show, how often it comes (times a minute on average) and how long
 /// it lasts in seconds; 0 brings flyers and lasts until they have crossed
 /// the view (plan 0014, D-2 and D-3).
-const SHOWS: [(ShowKind, f32, f32); 6] = [
+const SHOWS: [(ShowKind, f32, f32); 7] = [
     (ShowKind::Reverse, 1.0 / 12.0, 4.0),
     (ShowKind::Chn, 1.0 / 8.0, 2.0),
     (ShowKind::FoodLine, 1.0 / 6.0, 0.0),
     (ShowKind::Giant, 1.0 / 7.0, 0.0),
     (ShowKind::Loop, 1.0 / 10.0, 12.0),
     (ShowKind::Silhouette, 1.0 / 12.0, 10.0),
+    (ShowKind::Orbit, 1.0 / 10.0, 12.0),
 ];
 
 /// The running show and how far it is.
@@ -176,6 +182,16 @@ impl Show {
     /// Seconds since the show started.
     fn seconds(self) -> f32 {
         self.step as f32 / STEPS_PER_SECOND as f32
+    }
+
+    /// How far the show has turned things, from 0 to 1: up over the first
+    /// `edge` seconds and down over the last `edge` of its length, with
+    /// smoothstep (plan 0015, D-1).
+    fn ramp(self, edge: f32) -> f32 {
+        let length = self.steps as f32 / STEPS_PER_SECOND as f32;
+        let t = self.seconds();
+        let x = (t.min(length - t) / edge).clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
     }
 }
 
@@ -545,18 +561,15 @@ impl World {
     fn step(&mut self) {
         let dt = TIME_STEP.as_secs_f32();
         self.run_shows(dt);
-        let (sign, angle) = self.motion();
-        let (cos, sin) = (angle.cos(), angle.sin());
         // Where food bursts out this step: the position and the velocity of
         // each microwave whose timer reached zero.
         let mut bursts = Vec::new();
         let mut left = 0;
         for i in 0..self.flyers.len() {
+            let moving = self.moving(&self.flyers[i]);
             let f = &mut self.flyers[i];
             f.prev_position = f.position;
-            let v = f.velocity;
-            let heading = Vec3::new(v.x * cos - v.y * sin, v.x * sin + v.y * cos, v.z);
-            f.position = f.position + heading.scale(sign * dt);
+            f.position = f.position + moving.scale(dt);
             f.prev_spin = f.spin;
             f.spin = wrap_phase(f.spin + f.spin_rate * dt);
             f.prev_flap = f.flap;
@@ -587,7 +600,7 @@ impl World {
             // the right and the top when they fly back.
             let (p, temporary, size) = (f.position, f.temporary, f.size);
             let food = matches!(f.kind, Kind::Food(_));
-            if self.outside(p, size) {
+            if self.outside_moving(p, size, moving) {
                 if temporary {
                     left += 1;
                 } else {
@@ -597,7 +610,9 @@ impl World {
         }
         if left > 0 {
             let mut flyers = std::mem::take(&mut self.flyers);
-            flyers.retain(|f| !(f.temporary && self.outside(f.position, f.size)));
+            flyers.retain(|f| {
+                !(f.temporary && self.outside_moving(f.position, f.size, self.moving(f)))
+            });
             self.flyers = flyers;
         }
         for (position, velocity, temporary, size) in bursts {
@@ -614,16 +629,15 @@ impl World {
         }
     }
 
-    /// Whether a flyer of `size` centered at `p` has left the view through
-    /// the left or the bottom (the right or the top when the flyers fly
-    /// back): its bounding sphere is fully outside.
-    fn outside(&self, p: Vec3, size: f32) -> bool {
+    /// Whether a flyer of `size` centered at `p` and moving at `moving` has
+    /// left the view through a side it moves toward: through the left when
+    /// it moves left (or not at all), the right when it moves right, and so
+    /// for the bottom and the top.
+    fn outside_moving(&self, p: Vec3, size: f32, moving: Vec3) -> bool {
         let (hx, hy) = self.extents(-p.z, size);
-        if self.motion().0 >= 0.0 {
-            p.x < -hx || p.y < -hy
-        } else {
-            p.x > hx || p.y > hy
-        }
+        let x = if moving.x > 0.0 { p.x > hx } else { p.x < -hx };
+        let y = if moving.y > 0.0 { p.y > hy } else { p.y < -hy };
+        x || y
     }
 
     /// A new timer in steps: a whole number of seconds in [`TIMER_SECONDS`].
@@ -857,6 +871,31 @@ impl World {
             }
         }
         (sign, angle)
+    }
+
+    /// The velocity of `f` this step: its own, turned by the running show.
+    fn moving(&self, f: &Flyer) -> Vec3 {
+        let (sign, angle) = self.motion();
+        let (cos, sin) = (angle.cos(), angle.sin());
+        let v = f.velocity;
+        let mut v = Vec3::new(v.x * cos - v.y * sin, v.x * sin + v.y * cos, v.z).scale(sign);
+        if let Some(show) = self.show.filter(|s| s.kind == ShowKind::Orbit) {
+            // O-18: toward the circle about the center, counterclockwise,
+            // at the same speed (plan 0015, D-1).
+            let w = show.ramp(ORBIT_EDGE);
+            let r = Vec3::new(f.position.x, f.position.y, 0.0);
+            let speed = v.length();
+            if w > 0.0 && r.length() > 1e-3 && speed > 0.0 {
+                let around = Vec3::new(-r.y, r.x, 0.0).normalized().scale(speed);
+                let blend = v.scale(1.0 - w) + around.scale(w);
+                v = if blend.length() > 1e-6 {
+                    blend.normalized().scale(speed)
+                } else {
+                    around
+                };
+            }
+        }
+        v
     }
 
     /// Runs the schedule of the shows and turns the heading for the
@@ -1828,6 +1867,64 @@ mod tests {
         assert!(at(&mut w, 3.0).abs() < 1e-3);
         assert!(at(&mut w, 3.5) > 0.5);
         assert!((at(&mut w, 3.999) - 1.0).abs() < 1e-3);
+    }
+
+    // Plan 0015.
+
+    /// Sets the running show to `kind`, `seconds` into it.
+    fn at_show(w: &mut World, kind: ShowKind, seconds: f32) {
+        w.start_show(kind);
+        w.show.as_mut().unwrap().step = (seconds * STEPS_PER_SECOND as f32) as u32;
+    }
+
+    #[test]
+    fn an_orbit_turns_everything_around_the_center_and_back() {
+        let mut w = show_world(73);
+        for f in &mut w.flyers {
+            assert_eq!(w_moving_free(f), f.velocity);
+        }
+        at_show(&mut w, ShowKind::Orbit, 6.0);
+        for f in w.flyers.clone() {
+            let v = w.moving(&f);
+            let r = Vec3::new(f.position.x, f.position.y, 0.0);
+            // Along the circle about the center, counterclockwise, at the
+            // same speed (D-1).
+            assert!(
+                v.dot(r).abs() < 1e-3 * r.length() * v.length(),
+                "{v:?} {r:?}"
+            );
+            assert!(r.cross(v).z > 0.0, "{v:?} {r:?}");
+            assert!((v.length() - f.velocity.length()).abs() < 1e-4);
+        }
+        at_show(&mut w, ShowKind::Orbit, 1.0);
+        let f = w.flyers[0];
+        let half = w.moving(&f);
+        assert!(half != f.velocity && (half.length() - f.velocity.length()).abs() < 1e-4);
+        let mut w = show_world(73);
+        w.start_show(ShowKind::Orbit);
+        run_steps(&mut w, STEPS_PER_SECOND * 13);
+        assert!(w.show.is_none());
+        let f = w.flyers[0];
+        assert_eq!(w.moving(&f), f.velocity);
+    }
+
+    /// The velocity of a flyer when no show runs.
+    fn w_moving_free(f: &Flyer) -> Vec3 {
+        show_world(73).moving(f)
+    }
+
+    #[test]
+    fn a_flyer_leaves_the_view_on_the_side_it_moves_toward() {
+        let w = show_world(79);
+        let (hx, hy) = w.extents(DEPTH_RANGE.0, 1.0);
+        let z = -DEPTH_RANGE.0;
+        let right = Vec3::new(1.0, 0.0, 0.0);
+        let up = Vec3::new(0.0, 1.0, 0.0);
+        assert!(w.outside_moving(Vec3::new(hx + 0.1, 0.0, z), 1.0, right));
+        assert!(!w.outside_moving(Vec3::new(-hx - 0.1, 0.0, z), 1.0, right));
+        assert!(w.outside_moving(Vec3::new(0.0, hy + 0.1, z), 1.0, up));
+        assert!(w.outside_moving(Vec3::new(-hx - 0.1, 0.0, z), 1.0, DIRECTION));
+        assert!(!w.outside_moving(Vec3::new(hx + 0.1, 0.0, z), 1.0, DIRECTION));
     }
 
     #[test]
