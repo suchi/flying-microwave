@@ -143,6 +143,13 @@ const FORMATION_GAP: f32 = 2.5;
 /// D-2).
 const STACK_CHANCE: f32 = 1.0 / 20.0;
 const STACK_GAP: f32 = 1.0;
+/// O-20: how close two microwaves come, on the view in body heights and in
+/// depth, to say `HI`, for how long, and how long until they can again
+/// (plan 0015, D-2).
+const GREET_NEAR: f32 = 3.0;
+const GREET_DEPTH: f32 = 3.0;
+const GREET_STEPS: u32 = 2 * STEPS_PER_SECOND;
+const GREET_COOL_STEPS: u32 = 20 * STEPS_PER_SECOND;
 
 /// A show of plan 0014: something that happens to the whole view for a
 /// while, one at a time (D-3).
@@ -421,6 +428,10 @@ struct Flyer {
     show: bool,
     /// Flies mirrored left for right while a mirror runs (plan 0015, O-28).
     mirror: bool,
+    /// Steps left showing `HI`, and then steps until it can again (plan
+    /// 0015, O-20).
+    greet: u32,
+    greet_cool: u32,
 }
 
 /// The LED display of a flyer, counted in steps.
@@ -589,6 +600,8 @@ impl World {
                 let chn = self.show.is_some_and(|s| s.kind == ShowKind::Chn);
                 let led = if chn && f.display != Display::Off {
                     Led::Chn
+                } else if f.greet > 0 {
+                    Led::Hi
                 } else {
                     f.display.led()
                 };
@@ -633,6 +646,8 @@ impl World {
             f.flap = wrap_phase(f.flap + f.flap_rate * dt);
             f.prev_turntable = f.turntable;
             f.turntable = wrap_phase(f.turntable + TURNTABLE_RATE * dt);
+            f.greet = f.greet.saturating_sub(1);
+            f.greet_cool = f.greet_cool.saturating_sub(1);
             match f.display {
                 Display::Timer(steps) if steps <= 1 => {
                     f.display = Display::End(END_STEPS);
@@ -673,6 +688,7 @@ impl World {
             });
             self.flyers = flyers;
         }
+        self.greet();
         for (position, velocity, temporary, size) in bursts {
             let mut food = if temporary {
                 self.spawn_extra(position, true)
@@ -684,6 +700,46 @@ impl World {
             // As large as the microwave it burst out of.
             food.size = size;
             self.flyers.push(food);
+        }
+    }
+
+    /// O-20: two microwaves with a lit display that come close show `HI`
+    /// for a while; a microwave that showed it waits before it can again.
+    /// `HOT` stays until its microwave leaves (E-08).
+    fn greet(&mut self) {
+        let can = |f: &Flyer| {
+            f.kind == Kind::Microwave
+                && !matches!(f.display, Display::Off | Display::Hot)
+                && f.greet_cool == 0
+        };
+        let near = GREET_NEAR * self.scale;
+        // Sorted by x, so that only the flyers within `near` along x are
+        // compared: a few each, even among thousands.
+        let mut order: Vec<usize> = (0..self.flyers.len())
+            .filter(|&i| can(&self.flyers[i]))
+            .collect();
+        order.sort_by(|&a, &b| {
+            self.flyers[a]
+                .position
+                .x
+                .total_cmp(&self.flyers[b].position.x)
+        });
+        let mut met = Vec::new();
+        for (n, &i) in order.iter().enumerate() {
+            let a = self.flyers[i].position;
+            for &j in &order[n + 1..] {
+                let d = self.flyers[j].position - a;
+                if d.x >= near {
+                    break;
+                }
+                if d.x.hypot(d.y) < near && d.z.abs() < GREET_DEPTH {
+                    met.extend([i, j]);
+                }
+            }
+        }
+        for k in met {
+            self.flyers[k].greet = GREET_STEPS;
+            self.flyers[k].greet_cool = GREET_COOL_STEPS;
         }
     }
 
@@ -893,6 +949,8 @@ impl World {
             size: 1.0,
             show: false,
             mirror: false,
+            greet: 0,
+            greet_cool: 0,
         }
     }
 
@@ -1418,6 +1476,8 @@ mod tests {
             size: 1.0,
             show: false,
             mirror: false,
+            greet: 0,
+            greet_cool: 0,
         }
     }
 
@@ -2273,6 +2333,48 @@ mod tests {
     }
 
     #[test]
+    fn two_microwaves_that_pass_close_say_hi() {
+        let pair = |a: Vec3, b: Vec3, second: Display| {
+            let mut w = world_with(127, Style::Tumbling, flyer_at(a, 0.0));
+            w.next_show = u32::MAX;
+            let mut f = flyer_at(b, 0.0);
+            f.display = second;
+            w.flyers.push(f);
+            w
+        };
+        let leds = |w: &World| w.instances().iter().map(|i| i.led).collect::<Vec<_>>();
+        let z = -15.0;
+        let near = 2.9 * show_world(1).scale;
+        let mut w = pair(
+            Vec3::new(0.0, 0.0, z),
+            Vec3::new(near, 0.0, z - 2.9),
+            Display::Clock,
+        );
+        w.step();
+        assert_eq!(leds(&w), [Led::Hi, Led::Hi]);
+        run_steps(&mut w, STEPS_PER_SECOND * 2);
+        assert_eq!(leds(&w), [Led::Clock, Led::Clock]);
+        // Not again for 20 seconds, still close.
+        run_steps(&mut w, STEPS_PER_SECOND * 17);
+        assert_eq!(leds(&w), [Led::Clock, Led::Clock]);
+        run_steps(&mut w, STEPS_PER_SECOND * 2);
+        assert_eq!(leds(&w), [Led::Hi, Led::Hi]);
+        // Too far apart, on the view or in depth.
+        let far = 3.1 * show_world(1).scale;
+        for b in [Vec3::new(far, 0.0, z), Vec3::new(0.0, 0.0, z - 3.1)] {
+            let mut w = pair(Vec3::new(0.0, 0.0, z), b, Display::Clock);
+            w.step();
+            assert_eq!(leds(&w), [Led::Clock, Led::Clock], "{b:?}");
+        }
+        // Only lit displays, and `HOT` stays until it leaves (E-08).
+        for other in [Display::Off, Display::Hot] {
+            let mut w = pair(Vec3::new(0.0, 0.0, z), Vec3::new(0.0, 0.0, z), other);
+            w.step();
+            assert_eq!(leds(&w)[0], Led::Clock, "{other:?}");
+        }
+    }
+
+    #[test]
     fn a_flyer_leaves_the_view_on_the_side_it_moves_toward() {
         let w = show_world(79);
         let (hx, hy) = w.extents(DEPTH_RANGE.0, 1.0);
@@ -3118,9 +3220,12 @@ mod tests {
         w.next_show = u32::MAX;
         for _ in 0..200 {
             w.advance(Duration::from_millis(100));
-            for i in w.instances() {
+            for (i, f) in w.instances().iter().zip(&w.flyers) {
                 let led = if i.shape == Shape::Dial {
                     Led::Off
+                } else if f.greet > 0 {
+                    // Two that pass close say `HI` (plan 0015, O-20).
+                    Led::Hi
                 } else {
                     Led::Clock
                 };
