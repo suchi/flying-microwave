@@ -42,6 +42,7 @@
 | [0012](plans/0012-night-mode.md) | 夜間モード(庫内の明かりだけが光る夜) | 合意済み |
 | [0013](plans/0013-microwave-shapes.md) | 電子レンジの形のバリエーション | 合意済み |
 | [0014](plans/0014-feature-bundle-1.md) | 小さな機能の束(1) | 合意済み |
+| [0015](plans/0015-feature-bundle-2.md) | 小さな機能の束(2) | 合意済み |
 
 ## 調査
 
