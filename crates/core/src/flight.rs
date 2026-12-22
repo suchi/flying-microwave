@@ -104,6 +104,9 @@ const DIRECTION: Vec3 = Vec3::new(-0.894_427_2, -0.447_213_6, 0.0);
 pub const GOLD: u8 = 5;
 /// The chance that a microwave that appears again is gold (plan 0014, D-2).
 const GOLD_CHANCE: f32 = 1.0 / 400.0;
+/// E-08: the chance that a microwave with a lit display shows `HOT` (plan
+/// 0015, D-2).
+const HOT_CHANCE: f32 = 1.0 / 150.0;
 /// The chance that a microwave that appears again brings a small follower
 /// (O-21), and its size.
 const FOLLOWER_CHANCE: f32 = 1.0 / 15.0;
@@ -429,6 +432,8 @@ enum Display {
     Timer(u32),
     /// Steps left showing `End`.
     End(u32),
+    /// `HOT` until the flyer leaves, with no timer (plan 0015, E-08).
+    Hot,
 }
 
 impl Display {
@@ -442,6 +447,7 @@ impl Display {
                 seconds: steps.div_ceil(STEPS_PER_SECOND),
             },
             Display::End(_) => Led::End,
+            Display::Hot => Led::Hot,
         }
     }
 }
@@ -645,7 +651,7 @@ impl World {
                     f.display = Display::Timer(Self::timer_steps(rng));
                 }
                 Display::End(steps) => f.display = Display::End(steps - 1),
-                Display::Off | Display::Clock => {}
+                Display::Off | Display::Clock | Display::Hot => {}
             }
             // Flyers leave through the left and the bottom of the view, or
             // the right and the top when they fly back.
@@ -853,6 +859,12 @@ impl World {
             let display = self.new_display();
             if shape == Shape::Dial {
                 Display::Off
+            } else if display != Display::Off
+                && self.surprises
+                && self.events.next_f32() < HOT_CHANCE
+            {
+                // E-08, from the other sequence as E-01.
+                Display::Hot
             } else {
                 display
             }
@@ -1954,7 +1966,12 @@ mod tests {
     #[test]
     fn temporary_microwaves_do_not_change_the_draws_of_the_flyers() {
         let kept = |extra: bool| {
-            let mut w = World::new(61, ASPECT, timers(8, ClockMode::Timer), Style::Tumbling);
+            let mut w = World::new(
+                61,
+                ASPECT,
+                plain(timers(8, ClockMode::Timer)),
+                Style::Tumbling,
+            );
             w.next_show = u32::MAX;
             if extra {
                 let p = w.entry(DEPTH_RANGE.0, FOLLOWER_SIZE);
@@ -2210,6 +2227,49 @@ mod tests {
             w.respawn(true);
         }
         assert_eq!(w.flyers.len(), n);
+    }
+
+    #[test]
+    fn a_rare_microwave_stays_hot_and_needs_the_surprises() {
+        let count = |surprises: bool, clock_enabled: bool| {
+            let mut w = World::new(
+                109,
+                ASPECT,
+                SimParams {
+                    surprises,
+                    clock_enabled,
+                    ..SimParams::default()
+                },
+                Style::Tumbling,
+            );
+            let n = w.flyers.len();
+            let (mut hot, mut lit) = (0, 0);
+            for _ in 0..30_000 {
+                let f = w.respawn(false);
+                if f.display != Display::Off {
+                    lit += 1;
+                }
+                if f.display == Display::Hot {
+                    hot += 1;
+                }
+                w.flyers.truncate(n);
+            }
+            (hot, lit)
+        };
+        let (hot, lit) = count(true, true);
+        // 1/150 of the lit microwaves (D-2).
+        let share = hot as f32 / lit as f32;
+        assert!((0.004..0.010).contains(&share), "{hot} / {lit}");
+        assert_eq!(count(false, true).0, 0);
+        assert_eq!(count(true, false).0, 0);
+        // It shows HOT until it leaves: no timer, no food bursts out.
+        let mut f = flyer_at(Vec3::new(0.0, 0.0, -15.0), 0.01);
+        f.display = Display::Hot;
+        let mut w = world_with(113, Style::Tumbling, f);
+        w.next_show = u32::MAX;
+        run_steps(&mut w, STEPS_PER_SECOND * 20);
+        assert_eq!(w.flyers.len(), 1);
+        assert_eq!(w.instances()[0].led, Led::Hot);
     }
 
     #[test]
@@ -2862,6 +2922,15 @@ mod tests {
         }
     }
 
+    /// `params` without the hidden extras, whose `HOT` (plan 0015, E-08)
+    /// takes the place of a clock or a timer now and then.
+    fn plain(params: SimParams) -> SimParams {
+        SimParams {
+            surprises: false,
+            ..params
+        }
+    }
+
     /// Runs `n` fixed steps.
     fn run_steps(w: &mut World, n: u32) {
         for _ in 0..n {
@@ -3003,7 +3072,12 @@ mod tests {
 
     #[test]
     fn timer_mode_gives_every_microwave_a_timer_of_three_to_eight_seconds() {
-        let mut w = World::new(73, ASPECT, timers(500, ClockMode::Timer), Style::Tumbling);
+        let mut w = World::new(
+            73,
+            ASPECT,
+            plain(timers(500, ClockMode::Timer)),
+            Style::Tumbling,
+        );
         let mut seen = [false; 9];
         let mut check = |f: &Flyer| {
             // The dial shape has no LED (plan 0013, E-3 and E-9).
@@ -3034,7 +3108,12 @@ mod tests {
 
     #[test]
     fn clock_mode_shows_the_clock_on_every_microwave() {
-        let mut w = World::new(79, ASPECT, timers(50, ClockMode::Clock), Style::Tumbling);
+        let mut w = World::new(
+            79,
+            ASPECT,
+            plain(timers(50, ClockMode::Clock)),
+            Style::Tumbling,
+        );
         // No show of plan 0014: no food line, no `Chn`.
         w.next_show = u32::MAX;
         for _ in 0..200 {
@@ -3066,6 +3145,8 @@ mod tests {
                 match f.display {
                     Display::Clock => clocks += 1,
                     Display::Timer(_) | Display::End(_) => timers += 1,
+                    // E-08 replaces either, rarely (plan 0015).
+                    Display::Hot => {}
                     Display::Off => panic!("a dark display"),
                 }
             }
@@ -3084,7 +3165,12 @@ mod tests {
 
     #[test]
     fn mixed_is_drawn_again_when_a_microwave_appears() {
-        let mut w = World::new(89, ASPECT, timers(1, ClockMode::Mixed), Style::Tumbling);
+        let mut w = World::new(
+            89,
+            ASPECT,
+            plain(timers(1, ClockMode::Mixed)),
+            Style::Tumbling,
+        );
         let mut clocks = 0;
         let mut timers = 0;
         // A sixth are dial microwaves, which have no LED (plan 0013, E-3 and
