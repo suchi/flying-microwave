@@ -194,6 +194,10 @@ pub enum Led {
     End,
     /// `Chn` (the chime), on every lit display at once (plan 0014, E-16).
     Chn,
+    /// `HI`, when two microwaves pass close by (plan 0015, O-20).
+    Hi,
+    /// `HOT`, on a microwave that stays overheated (plan 0015, E-08).
+    Hot,
 }
 
 impl Led {
@@ -206,6 +210,8 @@ impl Led {
             Led::Timer { seconds } => timer_mask(seconds),
             Led::End => END_MASK,
             Led::Chn => CHN_MASK,
+            Led::Hi => HI_MASK,
+            Led::Hot => HOT_MASK,
         }
     }
 }
@@ -255,6 +261,22 @@ pub const CHN_MASK: u32 = (CHN_LETTERS[0] as u32) << segment_bit(1, 0)
     | (CHN_LETTERS[1] as u32) << segment_bit(2, 0)
     | (CHN_LETTERS[2] as u32) << segment_bit(3, 0);
 
+/// Segments of the letters H (b c e f g), I (e f), O (a b c d e f) and t
+/// (d e f g) (plan 0015, D-3).
+const H: u8 = 0b111_0110;
+const I: u8 = 0b011_0000;
+const O: u8 = 0b011_1111;
+const T: u8 = 0b111_1000;
+
+/// The lit segments of `HI` (plan 0015, O-20): on the two right digits.
+pub const HI_MASK: u32 = (H as u32) << segment_bit(2, 0) | (I as u32) << segment_bit(3, 0);
+
+/// The lit segments of `HOT` (plan 0015, E-08): on the three right digits,
+/// as `End`.
+pub const HOT_MASK: u32 = (H as u32) << segment_bit(1, 0)
+    | (O as u32) << segment_bit(2, 0)
+    | (T as u32) << segment_bit(3, 0);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,6 +290,25 @@ mod tests {
         assert_eq!(segments(3), 0b101_0100);
         assert_eq!(Led::Chn.mask(0), CHN_MASK);
         assert_ne!(CHN_MASK, END_MASK);
+    }
+
+    #[test]
+    fn hi_and_hot_are_lit_on_the_right_digits() {
+        let segments = |mask: u32, digit| (mask >> segment_bit(digit, 0)) & 0x7f;
+        // HI (plan 0015, D-3): H (b c e f g) and I (e f).
+        assert_eq!(
+            [0, 1, 2, 3].map(|d| segments(HI_MASK, d)),
+            [0, 0, 0b111_0110, 0b011_0000]
+        );
+        // HOT: H, O (a b c d e f) and t (d e f g).
+        assert_eq!(
+            [0, 1, 2, 3].map(|d| segments(HOT_MASK, d)),
+            [0, 0b111_0110, 0b011_1111, 0b111_1000]
+        );
+        assert_eq!(Led::Hi.mask(0), HI_MASK);
+        assert_eq!(Led::Hot.mask(0), HOT_MASK);
+        assert_eq!(HI_MASK & (1 << COLON_BIT), 0);
+        assert_eq!(HOT_MASK & (1 << COLON_BIT), 0);
     }
 
     fn at(hour: u8, minute: u8, second: u8) -> Option<LocalTime> {
