@@ -20,8 +20,9 @@ pub const TIME_STEP: Duration = Duration::from_nanos(8_333_333);
 pub const MAX_ELAPSED: Duration = Duration::from_millis(250);
 
 /// Number of body colors: silver, graphite, white, mint and cream (plan
-/// 0013, E-6). `flight::FlyerInstance::color` is below this value.
-pub const BODY_COLORS: u8 = 5;
+/// 0013, E-6), and gold (plan 0014, E-01). `flight::FlyerInstance::color`
+/// is below this value.
+pub const BODY_COLORS: u8 = 6;
 
 /// Tunable simulation parameters.
 ///
@@ -42,6 +43,8 @@ pub struct SimParams {
     pub clock_enabled: bool,
     /// `clock.mode`: what the LED displays show (plan 0010, F-05).
     pub clock_mode: ClockMode,
+    /// `extras.surprises`: the rare surprises of plan 0014 (D-1).
+    pub surprises: bool,
 }
 
 impl Default for SimParams {
@@ -53,6 +56,7 @@ impl Default for SimParams {
             food_count: 4,
             clock_enabled: true,
             clock_mode: ClockMode::Mixed,
+            surprises: true,
         }
     }
 }
@@ -70,5 +74,6 @@ mod tests {
         assert_eq!(p.food_count, 4);
         assert!(p.clock_enabled);
         assert_eq!(p.clock_mode, ClockMode::Mixed);
+        assert!(p.surprises);
     }
 }

@@ -192,6 +192,8 @@ pub enum Led {
     Timer { seconds: u32 },
     /// The timer reached zero: `End` is shown for a moment.
     End,
+    /// `Chn` (the chime), on every lit display at once (plan 0014, E-16).
+    Chn,
 }
 
 impl Led {
@@ -203,6 +205,7 @@ impl Led {
             Led::Clock => clock,
             Led::Timer { seconds } => timer_mask(seconds),
             Led::End => END_MASK,
+            Led::Chn => CHN_MASK,
         }
     }
 }
@@ -242,9 +245,30 @@ pub const END_MASK: u32 = (END_LETTERS[0] as u32) << segment_bit(1, 0)
     | (END_LETTERS[1] as u32) << segment_bit(2, 0)
     | (END_LETTERS[2] as u32) << segment_bit(3, 0);
 
+/// Segments of the letters of `Chn`: C (a d e f), h (c e f g) and n
+/// (c e g).
+const CHN_LETTERS: [u8; 3] = [0b011_1001, 0b111_0100, 0b101_0100];
+
+/// The lit segments of `Chn` (plan 0014, E-16): on the three right digits,
+/// as `End`.
+pub const CHN_MASK: u32 = (CHN_LETTERS[0] as u32) << segment_bit(1, 0)
+    | (CHN_LETTERS[1] as u32) << segment_bit(2, 0)
+    | (CHN_LETTERS[2] as u32) << segment_bit(3, 0);
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chn_is_lit_on_the_three_right_digits() {
+        let segments = |digit| (CHN_MASK >> segment_bit(digit, 0)) & 0x7f;
+        assert_eq!(segments(0), 0);
+        assert_eq!(segments(1), 0b011_1001);
+        assert_eq!(segments(2), 0b111_0100);
+        assert_eq!(segments(3), 0b101_0100);
+        assert_eq!(Led::Chn.mask(0), CHN_MASK);
+        assert_ne!(CHN_MASK, END_MASK);
+    }
 
     fn at(hour: u8, minute: u8, second: u8) -> Option<LocalTime> {
         Some(LocalTime {

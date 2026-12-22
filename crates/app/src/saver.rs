@@ -976,21 +976,23 @@ impl SaverApp {
             w.retry_at = Some(self.epoch + at);
             return false;
         }
-        let flyers = match self.shared.as_mut() {
+        let (flyers, light) = match self.shared.as_mut() {
             // One space: whichever window draws advances the one world by
             // the time since it was last advanced.
             Some(shared) if w.monitor.is_some() => {
+                shared.world.set_date(Some(date));
                 if let Some(last) = shared.last {
                     shared.world.advance(now.saturating_duration_since(last));
                 }
                 shared.last = Some(now);
-                shared.world.instances()
+                (shared.world.instances(), shared.world.light())
             }
             _ => {
+                w.world.set_date(Some(date));
                 if let Some(last) = w.last_frame {
                     w.world.advance(now - last);
                 }
-                w.world.instances()
+                (w.world.instances(), w.world.light())
             }
         };
         w.last_frame = Some(now);
@@ -999,7 +1001,7 @@ impl SaverApp {
             &flyers,
             clock_mask,
             background,
-            body_light,
+            body_light * light,
             w.pacer.frame_period(),
         );
         let timings = target.timings();

@@ -83,3 +83,5 @@
 | [0051](0051-changelog-date-differs-from-tag.md) | CHANGELOGの見出しの日付が、タグを付けた日と違った(再発) | 2026-12-02 |
 | [0052](0052-mixed-language-note-passed-hook.md) | 英語の文のあとに日本語を続けた合間の文を、日本語を求めるフックが止めなかった | 2026-12-02 |
 | [0053](0053-hook-syntax-broken-by-tool-escape.md) | フックを書き換えたときに単一引用符が入って構文が壊れ、すべてのツールの呼び出しが止まった | 2026-12-05 |
+| [0054](0054-readme-check-against-hidden-extras.md) | 利用者向けREADMEの検査が、隠し要素のスイッチを書かない決まりと食い違った | 2026-12-19 |
+| [0055](0055-summary-comment-posted-to-another-pr.md) | レビューのまとめコメントを、推測した番号で別のPRに投稿した | 2026-12-22 |
