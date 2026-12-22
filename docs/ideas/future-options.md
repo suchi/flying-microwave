@@ -5,6 +5,7 @@
 - 関連: [実装計画](../plans/0001-initial-implementation-plan.md)、[設定項目仕様](../design/settings.md)、[ビジュアルデザイン方針](../design/visual-design.md)
 
 - 実装済み: E-01、E-06、E-15、E-16、O-18(大きな輪を1つ描く形で)、O-21、O-25、O-27(霞みは付けない)、O-28(影絵だけ。左右対称の飛び方は残す)は、v0.5.0-alpha.5で実装した([計画0014](../plans/0014-feature-bundle-1.md))。
+- 実装済み: E-04、E-08、O-17、O-18の残り(画面の中心を周回する)、O-20、O-22、O-26、O-28の残り(左右対称の飛び方)は、v0.5.0-alpha.6で実装した([計画0015](../plans/0015-feature-bundle-2.md))。
 
 ## 前提となる制約
 
