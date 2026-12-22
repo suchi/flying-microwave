@@ -135,6 +135,11 @@ const ALIGN_EDGE: f32 = 2.0;
 /// sides are, in body heights (plan 0015, D-1).
 const FORMATION: usize = 5;
 const FORMATION_GAP: f32 = 2.5;
+/// O-22: the chance that a microwave that brings no follower comes with
+/// another on top, and how far up it rides, in body heights (plan 0015,
+/// D-2).
+const STACK_CHANCE: f32 = 1.0 / 20.0;
+const STACK_GAP: f32 = 1.0;
 
 /// A show of plan 0014: something that happens to the whole view for a
 /// while, one at a time (D-3).
@@ -796,6 +801,18 @@ impl World {
             follower.size = FOLLOWER_SIZE;
             follower.mirror = mirror;
             self.flyers.push(follower);
+        } else if !food && self.events.next_f32() < STACK_CHANCE {
+            // O-22: another microwave on top, moving and turning with it.
+            let up = Vec3::new(0.0, STACK_GAP * self.scale, 0.0);
+            let mut top = self.spawn_extra(flyer.position + up, false);
+            top.velocity = flyer.velocity;
+            top.axis = flyer.axis;
+            top.spin_rate = flyer.spin_rate;
+            top.prev_spin = flyer.prev_spin;
+            top.spin = flyer.spin;
+            top.initial = flyer.initial;
+            top.mirror = mirror;
+            self.flyers.push(top);
         }
         flyer
     }
@@ -1832,7 +1849,7 @@ mod tests {
         for _ in 0..3000 {
             let len = w.flyers.len();
             let lead = w.respawn(false);
-            if w.flyers.len() > len {
+            if w.flyers.len() > len && w.flyers[len].size == FOLLOWER_SIZE {
                 followers += 1;
                 let f = w.flyers.last().unwrap();
                 assert!(f.temporary && f.kind == Kind::Microwave);
@@ -1859,7 +1876,7 @@ mod tests {
             let mut seen = 0;
             for _ in 0..1000 {
                 let lead = w.respawn(false);
-                if w.flyers.len() > n {
+                if w.flyers.len() > n && w.flyers[n].size == FOLLOWER_SIZE {
                     let f = w.flyers.last().unwrap();
                     let d = f.position - lead.position;
                     // Behind: against the way the lead moves now.
@@ -2165,6 +2182,37 @@ mod tests {
     }
 
     #[test]
+    fn some_microwaves_come_with_another_on_top() {
+        let mut w = show_world(107);
+        let n = w.flyers.len();
+        let mut stacks = 0;
+        for _ in 0..4000 {
+            let lead = w.respawn(false);
+            assert!(w.flyers.len() <= n + 1, "a follower or a stack, not both");
+            if w.flyers.len() > n && w.flyers[n].size == 1.0 {
+                stacks += 1;
+                let f = w.flyers[n];
+                assert!(f.temporary && f.kind == Kind::Microwave && !f.show);
+                let up = Vec3::new(0.0, STACK_GAP * w.scale, 0.0);
+                assert!(close(f.position, lead.position + up, 1e-5), "{f:?}");
+                assert_eq!(f.velocity, lead.velocity);
+                assert_eq!(
+                    (f.axis, f.spin_rate, f.spin),
+                    (lead.axis, lead.spin_rate, lead.spin)
+                );
+                assert_eq!(f.initial, lead.initial);
+            }
+            w.flyers.truncate(n);
+        }
+        // 1/20 of the microwaves that bring no follower (D-2).
+        assert!((130..250).contains(&stacks), "{stacks}");
+        for _ in 0..500 {
+            w.respawn(true);
+        }
+        assert_eq!(w.flyers.len(), n);
+    }
+
+    #[test]
     fn a_flyer_leaves_the_view_on_the_side_it_moves_toward() {
         let w = show_world(79);
         let (hx, hy) = w.extents(DEPTH_RANGE.0, 1.0);
@@ -2317,7 +2365,8 @@ mod tests {
             let mut w = World::new(1, ASPECT, params(count), Style::Tumbling);
             assert_eq!(w.instances().len(), count as usize);
             w.advance(Duration::from_secs(1));
-            assert_eq!(w.instances().len(), count as usize);
+            // Followers and stacks come and go on top of the count.
+            assert_eq!(kept(&w), count as usize);
         }
     }
 
