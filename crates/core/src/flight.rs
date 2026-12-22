@@ -124,6 +124,10 @@ const HEADING_RATE: f32 = 2.0;
 const ORBIT_EDGE: f32 = 2.0;
 /// Seconds a mirror takes to turn the flyers over and back (plan 0015, D-1).
 const MIRROR_EDGE: f32 = 2.0;
+/// How far the camera comes closer during a dolly, and in how many seconds
+/// (plan 0015, D-1).
+const DOLLY: f32 = 3.0;
+const DOLLY_EDGE: f32 = 4.0;
 
 /// A show of plan 0014: something that happens to the whole view for a
 /// while, one at a time (D-3).
@@ -147,6 +151,8 @@ enum ShowKind {
     /// O-28, the rest (plan 0015): every other flyer flies mirrored left
     /// for right, so that the flow is symmetric.
     Mirror,
+    /// O-26 (plan 0015): the camera comes closer and goes back.
+    Dolly,
 }
 
 impl ShowKind {
@@ -165,7 +171,7 @@ impl ShowKind {
 /// Each show, how often it comes (times a minute on average) and how long
 /// it lasts in seconds; 0 brings flyers and lasts until they have crossed
 /// the view (plan 0014, D-2 and D-3).
-const SHOWS: [(ShowKind, f32, f32); 8] = [
+const SHOWS: [(ShowKind, f32, f32); 9] = [
     (ShowKind::Reverse, 1.0 / 12.0, 4.0),
     (ShowKind::Chn, 1.0 / 8.0, 2.0),
     (ShowKind::FoodLine, 1.0 / 6.0, 0.0),
@@ -174,6 +180,7 @@ const SHOWS: [(ShowKind, f32, f32); 8] = [
     (ShowKind::Silhouette, 1.0 / 12.0, 10.0),
     (ShowKind::Orbit, 1.0 / 10.0, 12.0),
     (ShowKind::Mirror, 1.0 / 10.0, 12.0),
+    (ShowKind::Dolly, 1.0 / 8.0, 12.0),
 ];
 
 /// The running show and how far it is.
@@ -526,10 +533,14 @@ impl World {
     pub fn instances(&self) -> Vec<FlyerInstance> {
         let alpha = self.alpha();
         let level = level_orientation();
+        // O-26: the camera comes closer, so everything is drawn nearer; the
+        // flyers themselves stay where they are (plan 0015, D-1).
+        let dolly = DOLLY * self.ramp_of(ShowKind::Dolly, DOLLY_EDGE);
         self.flyers
             .iter()
             .map(|f| {
-                let position = f.prev_position + (f.position - f.prev_position).scale(alpha);
+                let mut position = f.prev_position + (f.position - f.prev_position).scale(alpha);
+                position.z += dolly;
                 let orientation = match self.style {
                     Style::Tumbling => {
                         let spin = interpolate_phase(f.prev_spin, f.spin, alpha);
@@ -1567,10 +1578,10 @@ mod tests {
             }
             last = now;
         }
-        // About 0.66 shows a minute between the shows, which themselves
+        // About 1.1 shows a minute between the shows, which themselves
         // last some seconds (the food line and the giant until they have
-        // passed): about 0.54 a minute over two hours.
-        assert!((45..90).contains(&started), "{started}");
+        // passed): about 0.9 a minute over two hours.
+        assert!((80..140).contains(&started), "{started}");
     }
 
     #[test]
@@ -2014,6 +2025,33 @@ mod tests {
         let f = w.flyers[i];
         assert!(f.mirror);
         assert!(f.position.x < hx, "{:?}", f.position);
+    }
+
+    #[test]
+    fn a_dolly_brings_the_camera_closer_and_back_without_moving_the_flyers() {
+        let mut w = show_world(97);
+        let z = |w: &World| {
+            w.instances()
+                .iter()
+                .map(|i| i.position.z)
+                .collect::<Vec<_>>()
+        };
+        let before = z(&w);
+        let at = |w: &mut World, t: f32| {
+            at_show(w, ShowKind::Dolly, t);
+            z(w)
+        };
+        for (a, b) in at(&mut w, 6.0).iter().zip(&before) {
+            assert!((a - b - DOLLY).abs() < 1e-4, "{a} {b}");
+        }
+        for (a, b) in at(&mut w, 2.0).iter().zip(&before) {
+            assert!(a - b > 0.0 && a - b < DOLLY, "{a} {b}");
+        }
+        for (a, b) in at(&mut w, 0.0).iter().zip(&before) {
+            assert!((a - b).abs() < 1e-6);
+        }
+        assert_eq!(DOLLY, 3.0);
+        const { assert!(DEPTH_RANGE.0 - DOLLY > NEAR + BOUNDING_RADIUS * 2.0) };
     }
 
     #[test]
@@ -2474,8 +2512,10 @@ mod tests {
         // same, so it names the track of a flyer. At depth d the tracks that
         // touch the view run from the top-left corner (-hx, hy) to the
         // bottom-right corner (hx, -hy) of the area. Normalized to [-1, 1],
-        // they must be spread evenly, at near and far depths alike.
+        // they must be spread evenly, at near and far depths alike. The
+        // shows, which turn the flyers, stay off.
         let mut w = World::new(7, ASPECT, params(1), Style::Tumbling);
+        w.next_show = u32::MAX;
         let mut bins = [[0_u32; 8]; 2];
         for _ in 0..40_000 {
             w.flyers[0] = flyer_at(Vec3::new(-1000.0, 0.0, -15.0), 1.0);
