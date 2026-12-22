@@ -128,6 +128,9 @@ const MIRROR_EDGE: f32 = 2.0;
 /// (plan 0015, D-1).
 const DOLLY: f32 = 3.0;
 const DOLLY_EDGE: f32 = 4.0;
+/// Seconds an alignment takes to turn the flyers in and out (plan 0015,
+/// D-1).
+const ALIGN_EDGE: f32 = 2.0;
 
 /// A show of plan 0014: something that happens to the whole view for a
 /// while, one at a time (D-3).
@@ -153,6 +156,9 @@ enum ShowKind {
     Mirror,
     /// O-26 (plan 0015): the camera comes closer and goes back.
     Dolly,
+    /// O-17 (plan 0015): every tumbling flyer turns to the same facing for
+    /// a while.
+    Align,
 }
 
 impl ShowKind {
@@ -171,7 +177,7 @@ impl ShowKind {
 /// Each show, how often it comes (times a minute on average) and how long
 /// it lasts in seconds; 0 brings flyers and lasts until they have crossed
 /// the view (plan 0014, D-2 and D-3).
-const SHOWS: [(ShowKind, f32, f32); 9] = [
+const SHOWS: [(ShowKind, f32, f32); 10] = [
     (ShowKind::Reverse, 1.0 / 12.0, 4.0),
     (ShowKind::Chn, 1.0 / 8.0, 2.0),
     (ShowKind::FoodLine, 1.0 / 6.0, 0.0),
@@ -181,6 +187,7 @@ const SHOWS: [(ShowKind, f32, f32); 9] = [
     (ShowKind::Orbit, 1.0 / 10.0, 12.0),
     (ShowKind::Mirror, 1.0 / 10.0, 12.0),
     (ShowKind::Dolly, 1.0 / 8.0, 12.0),
+    (ShowKind::Align, 1.0 / 8.0, 10.0),
 ];
 
 /// The running show and how far it is.
@@ -536,6 +543,7 @@ impl World {
         // O-26: the camera comes closer, so everything is drawn nearer; the
         // flyers themselves stay where they are (plan 0015, D-1).
         let dolly = DOLLY * self.ramp_of(ShowKind::Dolly, DOLLY_EDGE);
+        let align = self.ramp_of(ShowKind::Align, ALIGN_EDGE);
         self.flyers
             .iter()
             .map(|f| {
@@ -544,7 +552,13 @@ impl World {
                 let orientation = match self.style {
                     Style::Tumbling => {
                         let spin = interpolate_phase(f.prev_spin, f.spin, alpha);
-                        Quat::from_axis_angle(f.axis, TAU * spin) * f.initial
+                        let own = Quat::from_axis_angle(f.axis, TAU * spin) * f.initial;
+                        // O-17: toward the facing of the Level style.
+                        if align > 0.0 {
+                            nlerp(own, toward(position) * level, align)
+                        } else {
+                            own
+                        }
                     }
                     Style::Level => toward(position) * level,
                 };
@@ -992,9 +1006,12 @@ impl World {
     /// surprises when `extras.surprises` is off.
     fn shows(&self) -> impl Iterator<Item = &'static (ShowKind, f32, f32)> {
         let surprises = self.surprises;
+        // The Level style already flies with the same facing (D-1).
+        let level = self.style == Style::Level;
         SHOWS
             .iter()
             .filter(move |s| surprises || !s.0.is_surprise())
+            .filter(move |s| !(level && s.0 == ShowKind::Align))
     }
 
     /// A show drawn by how often each comes.
@@ -1077,6 +1094,22 @@ impl World {
         let back = if self.motion().0 < 0.0 { -1.0 } else { 1.0 };
         Vec3::new(back * hx, back * y, -depth)
     }
+}
+
+/// The orientation `t` of the way from `a` to `b` (0 is `a`, 1 is `b`), by
+/// the shorter way: normalized linear interpolation, smooth enough for the
+/// slow turn of an alignment.
+fn nlerp(a: Quat, b: Quat, t: f32) -> Quat {
+    let dot = a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z;
+    let s = if dot < 0.0 { -t } else { t };
+    let u = 1.0 - t;
+    Quat {
+        w: u * a.w + s * b.w,
+        x: u * a.x + s * b.x,
+        y: u * a.y + s * b.y,
+        z: u * a.z + s * b.z,
+    }
+    .normalized()
 }
 
 /// The orientation of the Level style before the correction toward the
@@ -2052,6 +2085,27 @@ mod tests {
         }
         assert_eq!(DOLLY, 3.0);
         const { assert!(DEPTH_RANGE.0 - DOLLY > NEAR + BOUNDING_RADIUS * 2.0) };
+    }
+
+    #[test]
+    fn an_alignment_turns_every_tumbling_flyer_to_the_same_facing_and_back() {
+        let mut w = show_world(101);
+        let facing = |i: &FlyerInstance| toward(i.position) * level_orientation();
+        at_show(&mut w, ShowKind::Align, 5.0);
+        for i in w.instances() {
+            assert!(angle_between(i.orientation, facing(&i)) < 1e-3, "{i:?}");
+        }
+        at_show(&mut w, ShowKind::Align, 0.0);
+        assert!(
+            w.instances()
+                .iter()
+                .any(|i| angle_between(i.orientation, facing(i)) > 0.1)
+        );
+        // The Level style already flies with the same facing: no alignment.
+        let mut level = World::new(101, ASPECT, SimParams::default(), Style::Level);
+        for _ in 0..5000 {
+            assert_ne!(level.pick_show(), ShowKind::Align);
+        }
     }
 
     #[test]
