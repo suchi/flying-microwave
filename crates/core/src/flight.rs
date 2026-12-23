@@ -432,6 +432,14 @@ struct Flyer {
     /// 0015, O-20).
     greet: u32,
     greet_cool: u32,
+    /// Whether `spin` has wrapped an odd number of times: the quaternion of
+    /// a full turn is the negative of the start, so this keeps the
+    /// orientation of the spin continuous as a quaternion (plan 0015, O-17).
+    spin_odd: bool,
+    /// The sign of the shared facing to turn toward during an alignment,
+    /// fixed when the alignment starts or the flyer appears, so that the
+    /// turn never jumps (plan 0015, O-17).
+    align_sign: f32,
 }
 
 /// The LED display of a flyer, counted in steps.
@@ -586,11 +594,10 @@ impl World {
                 position.z += dolly;
                 let orientation = match self.style {
                     Style::Tumbling => {
-                        let spin = interpolate_phase(f.prev_spin, f.spin, alpha);
-                        let own = Quat::from_axis_angle(f.axis, TAU * spin) * f.initial;
+                        let own = spun(f, alpha);
                         // O-17: toward the facing of the Level style.
                         if align > 0.0 {
-                            nlerp(own, toward(position) * level, align)
+                            nlerp(own, toward(position) * level, align, f.align_sign)
                         } else {
                             own
                         }
@@ -642,6 +649,9 @@ impl World {
             f.position = f.position + moving.scale(dt);
             f.prev_spin = f.spin;
             f.spin = wrap_phase(f.spin + f.spin_rate * dt);
+            if f.spin < f.prev_spin {
+                f.spin_odd = !f.spin_odd;
+            }
             f.prev_flap = f.flap;
             f.flap = wrap_phase(f.flap + f.flap_rate * dt);
             f.prev_turntable = f.turntable;
@@ -687,6 +697,14 @@ impl World {
                 !(f.temporary && self.outside_moving(f.position, f.size, self.moving(f)))
             });
             self.flyers = flyers;
+        }
+        if self.ramp_of(ShowKind::Align, ALIGN_EDGE) >= 1.0 {
+            // While fully aligned the sign does not show: choose the shorter
+            // way back to the spin (plan 0015, O-17).
+            let level = level_orientation();
+            for f in &mut self.flyers {
+                f.align_sign = side(spun(f, 1.0), toward(f.position) * level);
+            }
         }
         self.greet();
         for (position, velocity, temporary, size) in bursts {
@@ -925,6 +943,7 @@ impl World {
                 display
             }
         };
+        let align_sign = side(initial, toward(position) * level_orientation());
         Flyer {
             // The previous state equals the new one so that interpolation
             // never draws a streak across the view or a jump of a phase.
@@ -951,6 +970,8 @@ impl World {
             mirror: false,
             greet: 0,
             greet_cool: 0,
+            spin_odd: false,
+            align_sign,
         }
     }
 
@@ -1184,6 +1205,12 @@ impl World {
                     self.flyers.push(microwave);
                 }
             }
+            ShowKind::Align => {
+                let level = level_orientation();
+                for f in &mut self.flyers {
+                    f.align_sign = side(spun(f, 1.0), toward(f.position) * level);
+                }
+            }
             ShowKind::Mirror => {
                 // Every other flyer that keeps flying (plan 0015, D-1).
                 let mut odd = false;
@@ -1214,12 +1241,40 @@ impl World {
     }
 }
 
-/// The orientation `t` of the way from `a` to `b` (0 is `a`, 1 is `b`), by
-/// the shorter way: normalized linear interpolation, smooth enough for the
-/// slow turn of an alignment.
-fn nlerp(a: Quat, b: Quat, t: f32) -> Quat {
-    let dot = a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z;
-    let s = if dot < 0.0 { -t } else { t };
+/// The orientation of the spin of `f`, `alpha` of the way through the step,
+/// continuous as a quaternion (see `Flyer::spin_odd`).
+fn spun(f: &Flyer, alpha: f32) -> Quat {
+    let spin = interpolate_phase(f.prev_spin, f.spin, alpha);
+    let q = Quat::from_axis_angle(f.axis, TAU * spin) * f.initial;
+    // Not wrapped yet at `alpha` although it wrapped by the end of the step.
+    let before_wrap = f.spin < f.prev_spin && spin >= f.prev_spin;
+    if f.spin_odd != before_wrap {
+        Quat {
+            w: -q.w,
+            x: -q.x,
+            y: -q.y,
+            z: -q.z,
+        }
+    } else {
+        q
+    }
+}
+
+/// The sign that puts `b` on the side of `a`: the shorter way between them.
+fn side(a: Quat, b: Quat) -> f32 {
+    if a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z < 0.0 {
+        -1.0
+    } else {
+        1.0
+    }
+}
+
+/// The orientation `t` of the way from `a` to `sign` times `b` (0 is `a`,
+/// 1 is `b`): normalized linear interpolation, smooth enough for the slow
+/// turn of an alignment. The sign is fixed by the caller, as choosing it
+/// again each step would jump where the two are a right angle apart.
+fn nlerp(a: Quat, b: Quat, t: f32, sign: f32) -> Quat {
+    let s = sign * t;
     let u = 1.0 - t;
     Quat {
         w: u * a.w + s * b.w,
@@ -1478,6 +1533,8 @@ mod tests {
             mirror: false,
             greet: 0,
             greet_cool: 0,
+            spin_odd: false,
+            align_sign: 1.0,
         }
     }
 
@@ -2372,6 +2429,32 @@ mod tests {
             w.step();
             assert_eq!(leds(&w)[0], Led::Clock, "{other:?}");
         }
+    }
+
+    #[test]
+    fn an_alignment_turns_every_flyer_smoothly() {
+        // A flyer turns by at most 0.9 / 120 radians a step on its own. The
+        // turn toward the shared facing, up to half a turn in two seconds,
+        // adds some more, but never a jump (it was up to pi before).
+        let mut most: f32 = 0.0;
+        for seed in 0..20 {
+            let mut w = World::new(seed, ASPECT, SimParams::default(), Style::Tumbling);
+            w.next_show = u32::MAX;
+            w.start_show(ShowKind::Align);
+            let mut before = w.instances();
+            for _ in 0..STEPS_PER_SECOND * 11 {
+                w.step();
+                let now = w.instances();
+                for (a, b) in before.iter().zip(&now) {
+                    // Skip the flyers that were just put back at an edge.
+                    if close(a.position, b.position, 0.5) {
+                        most = most.max(angle_between(a.orientation, b.orientation));
+                    }
+                }
+                before = now;
+            }
+        }
+        assert!(most < 0.1, "{most}");
     }
 
     #[test]
