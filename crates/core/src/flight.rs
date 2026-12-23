@@ -805,10 +805,9 @@ impl World {
                 .x
                 .total_cmp(&self.flyers[b].position.x)
         });
-        let moving: Vec<Vec3> = order
-            .iter()
-            .map(|&i| self.moving(&self.flyers[i]))
-            .collect();
+        // Coming closer in the flow, not as an orbit turns each by where it
+        // is: two that fly side by side stay apart (plan 0015, D-6).
+        let moving: Vec<Vec3> = order.iter().map(|&i| self.flow(&self.flyers[i])).collect();
         let mut met = Vec::new();
         for (n, &i) in order.iter().enumerate() {
             let a = self.flyers[i].position;
@@ -2690,6 +2689,26 @@ mod tests {
             assert_eq!(top.position, low.position);
             assert_eq!((top.mirror, top.display), (low.mirror, low.display));
         }
+    }
+
+    #[test]
+    fn two_that_fly_side_by_side_say_no_hi_in_an_orbit() {
+        let mut said = 0;
+        for k in 0..200 {
+            let angle = k as f32 * 0.31;
+            let r = 2.0 + (k % 7) as f32;
+            let at = Vec3::new(r * angle.cos(), r * angle.sin(), -15.0);
+            let mut w = world_with(149, Style::Tumbling, flyer_at(at, 1.0));
+            w.next_show = u32::MAX;
+            let mut follower = w.flyers[0];
+            follower.temporary = true;
+            follower.position = at + DIRECTION.scale(FOLLOWER_GAP * w.scale);
+            w.flyers.push(follower);
+            at_show(&mut w, ShowKind::Orbit, 6.0);
+            w.step();
+            said += usize::from(w.flyers[0].greet > 0);
+        }
+        assert_eq!(said, 0);
     }
 
     #[test]
