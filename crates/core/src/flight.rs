@@ -143,6 +143,8 @@ const FORMATION_GAP: f32 = 2.5;
 /// D-2).
 const STACK_CHANCE: f32 = 1.0 / 20.0;
 const STACK_GAP: f32 = 1.0;
+/// Steps the one on top of a stack takes to slide into place.
+const STACK_LAG_STEPS: u32 = STEPS_PER_SECOND;
 /// O-20: how close two microwaves come, on the view in body heights and in
 /// depth, to say `HI`, for how long, and how long until they can again
 /// (plan 0015, D-2).
@@ -436,6 +438,13 @@ struct Flyer {
     /// a full turn is the negative of the start, so this keeps the
     /// orientation of the spin continuous as a quaternion (plan 0015, O-17).
     spin_odd: bool,
+    /// The one on top of a stack: drawn on the up of its own body, which
+    /// moves, turns and looks as the one below (plan 0015, O-22 and D-6).
+    stacked: bool,
+    /// How far behind its place the one on top starts, and the steps left
+    /// until it is in place.
+    lag: Vec3,
+    lag_steps: u32,
     /// Shows `HOT` over its display until it leaves; the clock or the timer
     /// runs on beneath, but no food bursts out (plan 0015, E-08 and D-6).
     hot: bool,
@@ -587,9 +596,9 @@ impl World {
         // flyers themselves stay where they are (plan 0015, D-1).
         let dolly = DOLLY * self.ramp_of(ShowKind::Dolly, DOLLY_EDGE);
         let align = self.ramp_of(ShowKind::Align, ALIGN_EDGE);
-        self.flyers
-            .iter()
-            .map(|f| {
+        let mut out = Vec::with_capacity(self.flyers.len());
+        for f in &self.flyers {
+            let instance = {
                 let mut position = f.prev_position + (f.position - f.prev_position).scale(alpha);
                 position.z += dolly;
                 let orientation = match self.style {
@@ -625,8 +634,24 @@ impl World {
                     kind: f.kind,
                     led,
                 }
-            })
-            .collect()
+            };
+            if f.stacked {
+                // O-22: on the up of the body below, turning with it, after
+                // sliding in from behind (plan 0015, D-6).
+                let up = Vec3::new(0.0, STACK_GAP * instance.scale, 0.0);
+                let left = (f.lag_steps as f32 - alpha).max(0.0) / STACK_LAG_STEPS as f32;
+                let behind = left * left * (3.0 - 2.0 * left);
+                out.push(FlyerInstance {
+                    position: instance.position
+                        + instance.orientation.rotate(up)
+                        + f.lag.scale(behind),
+                    ..instance
+                });
+            } else {
+                out.push(instance);
+            }
+        }
+        out
     }
 
     /// Interpolation factor in `[0, 1)`: how far the accumulator is into the next step.
@@ -659,11 +684,19 @@ impl World {
             f.prev_turntable = f.turntable;
             f.turntable = wrap_phase(f.turntable + TURNTABLE_RATE * dt);
             f.greet = f.greet.saturating_sub(1);
+            f.lag_steps = f.lag_steps.saturating_sub(1);
             f.greet_cool = f.greet_cool.saturating_sub(1);
             match f.display {
                 Display::Timer(steps) if steps <= 1 => {
                     f.display = Display::End(END_STEPS);
-                    bursts.push((f.position, f.velocity, f.temporary, f.size, f.hot));
+                    // The one on top of a stack does not burst a second food.
+                    bursts.push((
+                        f.position,
+                        f.velocity,
+                        f.temporary,
+                        f.size,
+                        f.hot || f.stacked,
+                    ));
                 }
                 Display::Timer(steps) => f.display = Display::Timer(steps - 1),
                 Display::End(steps) if steps <= 1 => {
@@ -788,7 +821,13 @@ impl World {
         } else {
             DIRECTION.scale(-1.0)
         };
-        self.outside_moving(f.position, f.size, toward)
+        // A stack reaches out by the one on top.
+        let reach = if f.stacked {
+            f.size * (1.0 + STACK_GAP / BOUNDING_RADIUS)
+        } else {
+            f.size
+        };
+        self.outside_moving(f.position, reach, toward)
     }
 
     /// Whether a flyer of `size` centered at `p` and moving at `moving` has
@@ -912,16 +951,22 @@ impl World {
             follower.mirror = mirror;
             self.flyers.push(follower);
         } else if !food && self.events.next_f32() < STACK_CHANCE {
-            // O-22: another microwave on top, moving and turning with it.
-            let up = Vec3::new(0.0, STACK_GAP * self.scale, 0.0);
-            let mut top = self.spawn_extra(flyer.position + up, false);
-            top.velocity = flyer.velocity;
-            top.axis = flyer.axis;
-            top.spin_rate = flyer.spin_rate;
-            top.prev_spin = flyer.prev_spin;
-            top.spin = flyer.spin;
-            top.initial = flyer.initial;
-            top.mirror = mirror;
+            // O-22: a temporary twin that moves, turns and looks as this one
+            // and is drawn on its top (see `instances`). It slides in from
+            // behind, so that it enters from outside the view too: the
+            // edges are crossed at 1 / sqrt(5) of the speed at the least.
+            let mut top = self.spawn_extra(flyer.position, false);
+            let temporary = top.temporary;
+            top = Flyer {
+                temporary,
+                stacked: true,
+                mirror,
+                ..flyer
+            };
+            let v = flyer.velocity.normalized();
+            let ahead = Vec3::new(over * v.x, v.y, v.z);
+            top.lag = ahead.scale(-back * STACK_GAP * self.scale * 5.0_f32.sqrt());
+            top.lag_steps = STACK_LAG_STEPS;
             self.flyers.push(top);
         }
         flyer
@@ -997,6 +1042,9 @@ impl World {
             greet: 0,
             greet_cool: 0,
             spin_odd: false,
+            stacked: false,
+            lag: Vec3::new(0.0, 0.0, 0.0),
+            lag_steps: 0,
             hot,
             align_sign,
         }
@@ -1561,6 +1609,9 @@ mod tests {
             greet: 0,
             greet_cool: 0,
             spin_odd: false,
+            stacked: false,
+            lag: Vec3::new(0.0, 0.0, 0.0),
+            lag_steps: 0,
             hot: false,
             align_sign: 1.0,
         }
@@ -2350,18 +2401,28 @@ mod tests {
         for _ in 0..4000 {
             let lead = w.respawn(false);
             assert!(w.flyers.len() <= n + 1, "a follower or a stack, not both");
-            if w.flyers.len() > n && w.flyers[n].size == 1.0 {
+            if w.flyers.len() > n && w.flyers[n].stacked {
                 stacks += 1;
                 let f = w.flyers[n];
-                assert!(f.temporary && f.kind == Kind::Microwave && !f.show);
-                let up = Vec3::new(0.0, STACK_GAP * w.scale, 0.0);
-                assert!(close(f.position, lead.position + up, 1e-5), "{f:?}");
-                assert_eq!(f.velocity, lead.velocity);
+                assert!(f.temporary && !lead.stacked && !f.show);
+                // A twin of the one below (D-6).
+                assert_eq!((f.position, f.velocity), (lead.position, lead.velocity));
                 assert_eq!(
                     (f.axis, f.spin_rate, f.spin),
                     (lead.axis, lead.spin_rate, lead.spin)
                 );
-                assert_eq!(f.initial, lead.initial);
+                assert_eq!(
+                    (f.initial, f.spin_odd, f.align_sign),
+                    (lead.initial, lead.spin_odd, lead.align_sign)
+                );
+                assert_eq!(
+                    (f.color, f.shape, f.kind),
+                    (lead.color, lead.shape, lead.kind)
+                );
+                assert_eq!((f.display, f.hot), (lead.display, lead.hot));
+                // It slides in from behind, from outside the view.
+                assert!(f.lag.dot(lead.velocity) < 0.0);
+                assert_eq!(f.lag_steps, STACK_LAG_STEPS);
             }
             w.flyers.truncate(n);
         }
@@ -2371,6 +2432,44 @@ mod tests {
             w.respawn(true);
         }
         assert_eq!(w.flyers.len(), n);
+    }
+
+    #[test]
+    fn a_stack_is_drawn_as_one_body_on_top_of_the_other() {
+        for style in [Style::Tumbling, Style::Level] {
+            let low = flyer_at(Vec3::new(0.0, 0.0, -15.0), 1.0);
+            let mut w = world_with(137, style, low);
+            w.next_show = u32::MAX;
+            let mut top = low;
+            top.temporary = true;
+            top.stacked = true;
+            top.lag = Vec3::new(2.0, 1.0, 0.0);
+            top.lag_steps = STACK_LAG_STEPS;
+            w.flyers.push(top);
+            let offset = |w: &World| {
+                let i = w.instances();
+                assert_eq!(i.len(), 2);
+                assert_eq!(i[1].orientation, i[0].orientation);
+                let up = i[0]
+                    .orientation
+                    .rotate(Vec3::new(0.0, STACK_GAP * i[0].scale, 0.0));
+                i[1].position - i[0].position - up
+            };
+            // Behind at first, then in place on the up of the body below,
+            // turning with it (D-6).
+            assert!(close(offset(&w), top.lag, 1e-4), "{style:?}");
+            run_steps(&mut w, STACK_LAG_STEPS / 2);
+            let half = offset(&w);
+            assert!(half.length() > 0.1 && half.length() < top.lag.length() - 0.1);
+            run_steps(&mut w, STACK_LAG_STEPS / 2);
+            for _ in 0..30 {
+                assert!(
+                    close(offset(&w), Vec3::new(0.0, 0.0, 0.0), 1e-4),
+                    "{style:?}"
+                );
+                run_steps(&mut w, 7);
+            }
+        }
     }
 
     #[test]
@@ -3150,7 +3249,13 @@ mod tests {
         let mut checked = 0;
         for _ in 0..20 {
             w.advance(Duration::from_millis(250));
-            for i in w.instances() {
+            for (i, f) in w.instances().iter().zip(&w.flyers) {
+                // The one on top of a stack turns as one body with the one
+                // below it (plan 0015, D-6), off by its height.
+                if f.stacked {
+                    checked += 1;
+                    continue;
+                }
                 let to_camera = i.position.scale(-1.0).normalized();
                 let seen = conjugate(i.orientation).rotate(to_camera);
                 assert!(close(seen, want, 1e-4), "{seen:?} vs {want:?}");
