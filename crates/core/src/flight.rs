@@ -680,9 +680,9 @@ impl World {
             }
             // Flyers leave through the left and the bottom of the view, or
             // the right and the top when they fly back.
-            let (p, temporary, size) = (f.position, f.temporary, f.size);
+            let temporary = f.temporary;
             let food = matches!(f.kind, Kind::Food(_));
-            if self.outside_moving(p, size, moving) {
+            if self.gone(&self.flyers[i], moving) {
                 if temporary {
                     left += 1;
                 } else {
@@ -693,9 +693,7 @@ impl World {
         }
         if left > 0 {
             let mut flyers = std::mem::take(&mut self.flyers);
-            flyers.retain(|f| {
-                !(f.temporary && self.outside_moving(f.position, f.size, self.moving(f)))
-            });
+            flyers.retain(|f| !(f.temporary && self.gone(f, self.moving(f))));
             self.flyers = flyers;
         }
         if self.ramp_of(ShowKind::Align, ALIGN_EDGE) >= 1.0 {
@@ -759,6 +757,23 @@ impl World {
             self.flyers[k].greet = GREET_STEPS;
             self.flyers[k].greet_cool = GREET_COOL_STEPS;
         }
+    }
+
+    /// Whether `f`, moving at `moving`, has left the view. A mirrored flyer
+    /// (plan 0015, O-28) leaves on the side it moves toward; every other
+    /// flyer on the side the whole flow moves toward, as in plan 0014, so
+    /// that one a loop or an orbit turns right or up flies on and comes
+    /// back as it turns, rather than being put back at the edge it would
+    /// leave again at once.
+    fn gone(&self, f: &Flyer, moving: Vec3) -> bool {
+        let toward = if f.mirror {
+            moving
+        } else if self.motion().0 >= 0.0 {
+            DIRECTION
+        } else {
+            DIRECTION.scale(-1.0)
+        };
+        self.outside_moving(f.position, f.size, toward)
     }
 
     /// Whether a flyer of `size` centered at `p` and moving at `moving` has
@@ -2455,6 +2470,30 @@ mod tests {
             }
         }
         assert!(most < 0.1, "{most}");
+    }
+
+    #[test]
+    fn a_loop_or_an_orbit_does_not_put_back_a_flyer_past_the_right() {
+        // As in plan 0014: a flyer that a loop or an orbit turns right or up
+        // flies on past the edge and comes back as it turns, rather than
+        // being put back at the edge it would leave again.
+        for kind in [ShowKind::Loop, ShowKind::Orbit] {
+            let z = -15.0;
+            let mut w = world_with(131, Style::Tumbling, flyer_at(Vec3::new(0.0, 0.0, z), 1.0));
+            at_show(&mut w, kind, 5.0);
+            let (hx, _) = w.half_extents(-z);
+            // Below the center, where an orbit moves it right too.
+            w.flyers[0].position = Vec3::new(hx + 0.5, -2.0, z);
+            // Turned so that it moves right now.
+            if w.moving(&w.flyers[0]).x <= 0.0 {
+                w.flyers[0].velocity = w.flyers[0].velocity.scale(-1.0);
+            }
+            assert!(w.moving(&w.flyers[0]).x > 0.0);
+            let before = w.flyers[0];
+            w.step();
+            let f = w.flyers[0];
+            assert_eq!(f.axis, before.axis, "{kind:?}: put back");
+        }
     }
 
     #[test]
