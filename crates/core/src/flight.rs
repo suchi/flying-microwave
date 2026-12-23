@@ -727,8 +727,9 @@ impl World {
         }
     }
 
-    /// O-20: two microwaves with a lit display that come close show `HI`
-    /// for a while; a microwave that showed it waits before it can again.
+    /// O-20: two microwaves with a lit display that come close and move
+    /// closer show `HI` for a while; a microwave that showed it waits before
+    /// it can again (counted from the start).
     /// `HOT` stays until its microwave leaves (E-08).
     fn greet(&mut self) {
         let can = |f: &Flyer| {
@@ -746,15 +747,23 @@ impl World {
                 .x
                 .total_cmp(&self.flyers[b].position.x)
         });
+        let moving: Vec<Vec3> = order
+            .iter()
+            .map(|&i| self.moving(&self.flyers[i]))
+            .collect();
         let mut met = Vec::new();
         for (n, &i) in order.iter().enumerate() {
             let a = self.flyers[i].position;
-            for &j in &order[n + 1..] {
+            for (m, &j) in order.iter().enumerate().skip(n + 1) {
                 let d = self.flyers[j].position - a;
                 if d.x >= near {
                     break;
                 }
-                if d.x.hypot(d.y) < near && d.z.abs() < GREET_DEPTH {
+                // Coming closer on the view: not two that fly side by side
+                // (plan 0015, D-6).
+                let v = moving[m] - moving[n];
+                let closing = d.x * v.x + d.y * v.y < 0.0;
+                if closing && d.x.hypot(d.y) < near && d.z.abs() < GREET_DEPTH {
                     met.extend([i, j]);
                 }
             }
@@ -2411,11 +2420,13 @@ mod tests {
 
     #[test]
     fn two_microwaves_that_pass_close_say_hi() {
+        // The second one comes slowly closer from the right (D-6).
         let pair = |a: Vec3, b: Vec3, second: Display| {
             let mut w = world_with(127, Style::Tumbling, flyer_at(a, 0.0));
             w.next_show = u32::MAX;
             let mut f = flyer_at(b, 0.0);
             f.display = second;
+            f.velocity = Vec3::new(-0.01, 0.0, 0.0);
             w.flyers.push(f);
             w
         };
@@ -2438,17 +2449,29 @@ mod tests {
         assert_eq!(leds(&w), [Led::Hi, Led::Hi]);
         // Too far apart, on the view or in depth.
         let far = 3.1 * show_world(1).scale;
-        for b in [Vec3::new(far, 0.0, z), Vec3::new(0.0, 0.0, z - 3.1)] {
+        for b in [Vec3::new(far, 0.0, z), Vec3::new(1.0, 0.0, z - 3.1)] {
             let mut w = pair(Vec3::new(0.0, 0.0, z), b, Display::Clock);
             w.step();
             assert_eq!(leds(&w), [Led::Clock, Led::Clock], "{b:?}");
         }
         // Only lit displays, and `HOT` stays until it leaves (E-08).
         for (other, hot) in [(Display::Off, false), (Display::Clock, true)] {
-            let mut w = pair(Vec3::new(0.0, 0.0, z), Vec3::new(0.0, 0.0, z), other);
+            let mut w = pair(Vec3::new(0.0, 0.0, z), Vec3::new(1.0, 0.0, z), other);
             w.flyers[1].hot = hot;
             w.step();
             assert_eq!(leds(&w)[0], Led::Clock, "{other:?} {hot}");
+        }
+        // Not two that fly side by side, as a follower, a stack or a
+        // formation, nor two that move apart (D-6).
+        for v in [Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.01, 0.0, 0.0)] {
+            let mut w = pair(
+                Vec3::new(0.0, 0.0, z),
+                Vec3::new(1.0, 0.0, z),
+                Display::Clock,
+            );
+            w.flyers[1].velocity = v;
+            w.step();
+            assert_eq!(leds(&w), [Led::Clock, Led::Clock], "{v:?}");
         }
     }
 
