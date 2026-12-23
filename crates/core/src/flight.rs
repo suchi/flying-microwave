@@ -436,6 +436,9 @@ struct Flyer {
     /// a full turn is the negative of the start, so this keeps the
     /// orientation of the spin continuous as a quaternion (plan 0015, O-17).
     spin_odd: bool,
+    /// Shows `HOT` over its display until it leaves; the clock or the timer
+    /// runs on beneath, but no food bursts out (plan 0015, E-08 and D-6).
+    hot: bool,
     /// The sign of the shared facing to turn toward during an alignment,
     /// fixed when the alignment starts or the flyer appears, so that the
     /// turn never jumps (plan 0015, O-17).
@@ -451,8 +454,6 @@ enum Display {
     Timer(u32),
     /// Steps left showing `End`.
     End(u32),
-    /// `HOT` until the flyer leaves, with no timer (plan 0015, E-08).
-    Hot,
 }
 
 impl Display {
@@ -466,7 +467,6 @@ impl Display {
                 seconds: steps.div_ceil(STEPS_PER_SECOND),
             },
             Display::End(_) => Led::End,
-            Display::Hot => Led::Hot,
         }
     }
 }
@@ -609,6 +609,8 @@ impl World {
                     Led::Chn
                 } else if f.greet > 0 {
                     Led::Hi
+                } else if f.hot && f.display != Display::Off {
+                    Led::Hot
                 } else {
                     f.display.led()
                 };
@@ -661,7 +663,7 @@ impl World {
             match f.display {
                 Display::Timer(steps) if steps <= 1 => {
                     f.display = Display::End(END_STEPS);
-                    bursts.push((f.position, f.velocity, f.temporary, f.size));
+                    bursts.push((f.position, f.velocity, f.temporary, f.size, f.hot));
                 }
                 Display::Timer(steps) => f.display = Display::Timer(steps - 1),
                 Display::End(steps) if steps <= 1 => {
@@ -676,7 +678,7 @@ impl World {
                     f.display = Display::Timer(Self::timer_steps(rng));
                 }
                 Display::End(steps) => f.display = Display::End(steps - 1),
-                Display::Off | Display::Clock | Display::Hot => {}
+                Display::Off | Display::Clock => {}
             }
             // Flyers leave through the left and the bottom of the view, or
             // the right and the top when they fly back.
@@ -705,12 +707,18 @@ impl World {
             }
         }
         self.greet();
-        for (position, velocity, temporary, size) in bursts {
+        for (position, velocity, temporary, size, hot) in bursts {
             let mut food = if temporary {
                 self.spawn_extra(position, true)
             } else {
                 self.spawn(position, true)
             };
+            if hot {
+                // E-08: nothing bursts out, but the food is drawn all the
+                // same so that the flyers are drawn as before (plan 0015,
+                // D-6).
+                continue;
+            }
             food.velocity = velocity.scale(BURST_SPEED_FACTOR);
             food.temporary = true;
             // As large as the microwave it burst out of.
@@ -724,9 +732,7 @@ impl World {
     /// `HOT` stays until its microwave leaves (E-08).
     fn greet(&mut self) {
         let can = |f: &Flyer| {
-            f.kind == Kind::Microwave
-                && !matches!(f.display, Display::Off | Display::Hot)
-                && f.greet_cool == 0
+            f.kind == Kind::Microwave && f.display != Display::Off && !f.hot && f.greet_cool == 0
         };
         let near = GREET_NEAR * self.scale;
         // Sorted by x, so that only the flyers within `near` along x are
@@ -948,16 +954,12 @@ impl World {
             let display = self.new_display();
             if shape == Shape::Dial {
                 Display::Off
-            } else if display != Display::Off
-                && self.surprises
-                && self.events.next_f32() < HOT_CHANCE
-            {
-                // E-08, from the other sequence as E-01.
-                Display::Hot
             } else {
                 display
             }
         };
+        // E-08, from the other sequence as E-01.
+        let hot = display != Display::Off && self.surprises && self.events.next_f32() < HOT_CHANCE;
         let align_sign = side(initial, toward(position) * level_orientation());
         Flyer {
             // The previous state equals the new one so that interpolation
@@ -986,6 +988,7 @@ impl World {
             greet: 0,
             greet_cool: 0,
             spin_odd: false,
+            hot,
             align_sign,
         }
     }
@@ -1549,6 +1552,7 @@ mod tests {
             greet: 0,
             greet_cool: 0,
             spin_odd: false,
+            hot: false,
             align_sign: 1.0,
         }
     }
@@ -1850,6 +1854,10 @@ mod tests {
         }
         run_steps(&mut w, STEPS_PER_SECOND * 120);
         assert_eq!(w.flyers.iter().filter(|f| !f.temporary).count(), 16);
+        // A loop or an orbit lets a flyer fly on past an edge it enters
+        // through; with no more shows, every flyer comes back in.
+        w.next_show = u32::MAX;
+        run_steps(&mut w, STEPS_PER_SECOND * 30);
         for f in &w.flyers {
             let (hx, hy) = w.extents(-f.position.z, f.size);
             assert!(f.position.x.abs() <= hx + 0.1 && f.position.y.abs() <= hy + 0.1);
@@ -2098,12 +2106,7 @@ mod tests {
     #[test]
     fn temporary_microwaves_do_not_change_the_draws_of_the_flyers() {
         let kept = |extra: bool| {
-            let mut w = World::new(
-                61,
-                ASPECT,
-                plain(timers(8, ClockMode::Timer)),
-                Style::Tumbling,
-            );
+            let mut w = World::new(61, ASPECT, timers(8, ClockMode::Timer), Style::Tumbling);
             w.next_show = u32::MAX;
             if extra {
                 let p = w.entry(DEPTH_RANGE.0, FOLLOWER_SIZE);
@@ -2381,7 +2384,7 @@ mod tests {
                 if f.display != Display::Off {
                     lit += 1;
                 }
-                if f.display == Display::Hot {
+                if f.hot {
                     hot += 1;
                 }
                 w.flyers.truncate(n);
@@ -2394,9 +2397,11 @@ mod tests {
         assert!((0.004..0.010).contains(&share), "{hot} / {lit}");
         assert_eq!(count(false, true).0, 0);
         assert_eq!(count(true, false).0, 0);
-        // It shows HOT until it leaves: no timer, no food bursts out.
+        // It shows HOT until it leaves; the timer runs on beneath, but no
+        // food bursts out (D-6).
         let mut f = flyer_at(Vec3::new(0.0, 0.0, -15.0), 0.01);
-        f.display = Display::Hot;
+        f.display = Display::Timer(STEPS_PER_SECOND);
+        f.hot = true;
         let mut w = world_with(113, Style::Tumbling, f);
         w.next_show = u32::MAX;
         run_steps(&mut w, STEPS_PER_SECOND * 20);
@@ -2439,10 +2444,11 @@ mod tests {
             assert_eq!(leds(&w), [Led::Clock, Led::Clock], "{b:?}");
         }
         // Only lit displays, and `HOT` stays until it leaves (E-08).
-        for other in [Display::Off, Display::Hot] {
+        for (other, hot) in [(Display::Off, false), (Display::Clock, true)] {
             let mut w = pair(Vec3::new(0.0, 0.0, z), Vec3::new(0.0, 0.0, z), other);
+            w.flyers[1].hot = hot;
             w.step();
-            assert_eq!(leds(&w)[0], Led::Clock, "{other:?}");
+            assert_eq!(leds(&w)[0], Led::Clock, "{other:?} {hot}");
         }
     }
 
@@ -3147,7 +3153,7 @@ mod tests {
     }
 
     /// `params` without the hidden extras, whose `HOT` (plan 0015, E-08)
-    /// takes the place of a clock or a timer now and then.
+    /// shows over a clock now and then.
     fn plain(params: SimParams) -> SimParams {
         SimParams {
             surprises: false,
@@ -3296,12 +3302,7 @@ mod tests {
 
     #[test]
     fn timer_mode_gives_every_microwave_a_timer_of_three_to_eight_seconds() {
-        let mut w = World::new(
-            73,
-            ASPECT,
-            plain(timers(500, ClockMode::Timer)),
-            Style::Tumbling,
-        );
+        let mut w = World::new(73, ASPECT, timers(500, ClockMode::Timer), Style::Tumbling);
         let mut seen = [false; 9];
         let mut check = |f: &Flyer| {
             // The dial shape has no LED (plan 0013, E-3 and E-9).
@@ -3372,8 +3373,6 @@ mod tests {
                 match f.display {
                     Display::Clock => clocks += 1,
                     Display::Timer(_) | Display::End(_) => timers += 1,
-                    // E-08 replaces either, rarely (plan 0015).
-                    Display::Hot => {}
                     Display::Off => panic!("a dark display"),
                 }
             }
@@ -3392,12 +3391,7 @@ mod tests {
 
     #[test]
     fn mixed_is_drawn_again_when_a_microwave_appears() {
-        let mut w = World::new(
-            89,
-            ASPECT,
-            plain(timers(1, ClockMode::Mixed)),
-            Style::Tumbling,
-        );
+        let mut w = World::new(89, ASPECT, timers(1, ClockMode::Mixed), Style::Tumbling);
         let mut clocks = 0;
         let mut timers = 0;
         // A sixth are dial microwaves, which have no LED (plan 0013, E-3 and
