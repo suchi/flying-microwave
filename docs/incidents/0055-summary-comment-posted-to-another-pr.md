@@ -1,7 +1,7 @@
 # 0055: レビューのまとめコメントを、推測した番号で別のPRに投稿した
 
 - 日付: 2026-12-22
-- ステータス: 対策中(真因への対策は、2026-12-22にメンテナーが承認し、`docs/development/review-process.md`の「PRの作成」に加えた。マージの前)
+- ステータス: 対策済み(対策は、2026-12-23にPR #145でマージした。`docs/development/review-process.md`の「PRの作成」に加えた)
 - 関連: [0030](0030-push-checked-check-runs-not-workflow-runs.md)(外部に作用する操作の前の確かめ)
 
 ## 起きたこと
