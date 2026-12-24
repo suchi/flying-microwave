@@ -114,6 +114,37 @@ SAMPLES = {
         # false positive), and pipefail lets it through.
         ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git log | grep -c 'git commit'"}}, "deny"),
         ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "set -o pipefail; git log | grep -c 'git commit'"}}, None),
+        # docs/incidents/0056: an addition to the approved design stops the
+        # commit until the message says the maintainer approved it. The text
+        # of "_message" is written to msg.txt in the working directory.
+        ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -q -F - <<'X'\nfeat: a\n\n承認との照合: 合う。追加: b。\nX"}}, "deny"),
+        ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -m 'feat: a' -m '承認との照合: 合う。追加: b(2026-12-24にメンテナーが承認した)。'"}}, None),
+        ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -m 'feat: a' -m '承認との照合: 合う。設計にない追加: なし。' -m 'テストの追加: c'"}}, None),
+        ({"_message": "feat: a\n\n承認との照合: 合う。\n承認の文にない追加: b\n", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -F msg.txt"}}, "deny"),
+        ({"_message": "feat: a\n\n承認との照合: 合う。追加はない。\n", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -F msg.txt"}}, None),
+        # The approval is looked for on the line of the addition, and the
+        # excluded words are taken out of a line before it is judged.
+        ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -m 'feat: a' -m 'incident 0052の対策(メンテナーが承認した)。' -m '追加: d'"}}, "deny"),
+        ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -m 'feat: a' -m 'テストの追加: c。追加: d'"}}, "deny"),
+        ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -m 'feat: a' -m '設計にない追加: なし。承認の文にない追加: d'"}}, "deny"),
+        ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -m 'feat: a' -m '追加: なし(ただしXを足した)'"}}, "deny"),
+        # The file of -F in its other forms.
+        ({"_message": "feat: a\n\n追加: b\n", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -aF msg.txt"}}, "deny"),
+        ({"_message": "feat: a\n\n追加: b\n", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -F 'msg.txt'"}}, "deny"),
+        ({"_message": "feat: a\n\n追加: b\n", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -Fmsg.txt"}}, "deny"),
+        ({"_message": "feat: a\n\n追加: b\n", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit --file=msg.txt"}}, "deny"),
+        ({"_message": "feat: a\n\n追加: b\n", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "grep -F x README.md; git commit -F msg.txt"}}, "deny"),
+        ({"_message": "feat: a\n\n追加: b(2026-12-24にメンテナーが承認した)\n", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -aF msg.txt"}}, None),
+        # A -m that ends with "なし", the other forms of -m, the first commit,
+        # and the file found from the cwd of the input.
+        ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -m 'feat: a' -m '承認の文にない追加: なし'"}}, None),
+        ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -m \"feat: a\" -m \"追加: なし\""}}, None),
+        ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit --message=\"追加: b\" --message=\"メンテナーが承認\""}}, "deny"),
+        ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -m\"追加: b\" -m\"メンテナーが承認\""}}, "deny"),
+        ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -m '追加: b' -am 'メンテナーが承認'"}}, "deny"),
+        ({"_message": "feat: a\n\n追加: b\n", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -F msg.txt && git commit --amend --no-edit"}}, "deny"),
+        ({"_message": "feat: a\n\n追加: b\n", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "(git commit -F msg.txt)"}}, "deny"),
+        ({"_message": "feat: a\n\n追加: b\n", "_cwd": "sub", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -F msg.txt"}}, "deny"),
         # Plan 0005, D-43 (docs/incidents/0034): a rule document is not read
         # through cut -c, which cuts Japanese text by bytes.
         ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "grep -n x AGENTS.md | cut -c1-80"}}, "deny"),
@@ -368,6 +399,18 @@ def run_problems(commands, samples, root):
                     if project is not None:
                         cwd = copy_project(temp, root, project)
                         run_env = dict(env, CLAUDE_PROJECT_DIR=str(cwd))
+                    # Why after _project: the file goes where the hook starts.
+                    # "_cwd": the file goes under cwd, and the input names that
+                    # folder, as Claude Code gives the cwd of the session.
+                    sub = sample.pop("_cwd", None)
+                    folder = pathlib.Path(cwd, sub) if sub else pathlib.Path(cwd)
+                    if sub:
+                        folder.mkdir(exist_ok=True)
+                        sample["cwd"] = str(folder)
+                    message_file = folder / "msg.txt"
+                    message = sample.pop("_message", None)
+                    if message is not None:
+                        message_file.write_text(message, encoding="utf-8")
                     # Paths in the samples are relative to the repository root,
                     # but the hooks start in the temporary repository.
                     transcript = sample.get("transcript_path")
@@ -378,6 +421,8 @@ def run_problems(commands, samples, root):
                     result = subprocess.run(
                         ["sh", "-c", command], input=json.dumps(sample), capture_output=True, text=True, cwd=cwd, env=run_env
                     )
+                    # Why: a later sample must not read the file of this one.
+                    message_file.unlink(missing_ok=True)
                     got = decision(result.stdout)
                     if result.returncode != 0 or got != expected:
                         failed.add((path, index))
