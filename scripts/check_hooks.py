@@ -135,6 +135,16 @@ SAMPLES = {
         ({"_message": "feat: a\n\n追加: b\n", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit --file=msg.txt"}}, "deny"),
         ({"_message": "feat: a\n\n追加: b\n", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "grep -F x README.md; git commit -F msg.txt"}}, "deny"),
         ({"_message": "feat: a\n\n追加: b(2026-12-24にメンテナーが承認した)\n", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -aF msg.txt"}}, None),
+        # A -m that ends with "なし", the other forms of -m, the first commit,
+        # and the file found from the cwd of the input.
+        ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -m 'feat: a' -m '承認の文にない追加: なし'"}}, None),
+        ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -m \"feat: a\" -m \"追加: なし\""}}, None),
+        ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit --message=\"追加: b\" --message=\"メンテナーが承認\""}}, "deny"),
+        ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -m\"追加: b\" -m\"メンテナーが承認\""}}, "deny"),
+        ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -m '追加: b' -am 'メンテナーが承認'"}}, "deny"),
+        ({"_message": "feat: a\n\n追加: b\n", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -F msg.txt && git commit --amend --no-edit"}}, "deny"),
+        ({"_message": "feat: a\n\n追加: b\n", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "(git commit -F msg.txt)"}}, "deny"),
+        ({"_message": "feat: a\n\n追加: b\n", "_cwd": "sub", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -F msg.txt"}}, "deny"),
         # Plan 0005, D-43 (docs/incidents/0034): a rule document is not read
         # through cut -c, which cuts Japanese text by bytes.
         ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "grep -n x AGENTS.md | cut -c1-80"}}, "deny"),
@@ -390,7 +400,14 @@ def run_problems(commands, samples, root):
                         cwd = copy_project(temp, root, project)
                         run_env = dict(env, CLAUDE_PROJECT_DIR=str(cwd))
                     # Why after _project: the file goes where the hook starts.
-                    message_file = pathlib.Path(cwd, "msg.txt")
+                    # "_cwd": the file goes under cwd, and the input names that
+                    # folder, as Claude Code gives the cwd of the session.
+                    sub = sample.pop("_cwd", None)
+                    folder = pathlib.Path(cwd, sub) if sub else pathlib.Path(cwd)
+                    if sub:
+                        folder.mkdir(exist_ok=True)
+                        sample["cwd"] = str(folder)
+                    message_file = folder / "msg.txt"
                     message = sample.pop("_message", None)
                     if message is not None:
                         message_file.write_text(message, encoding="utf-8")

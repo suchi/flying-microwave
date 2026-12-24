@@ -132,20 +132,25 @@ fi
 # ("メンテナーが承認"; the maintainer chose the same line, so that an approval
 # of the whole change elsewhere does not let it through). "の追加:"
 # ("テストの追加:") and "追加: なし" are taken out of a line before it is
-# judged, and each -m starts a line, as in the message git makes. The
-# message is looked for in the command (-m, a here-document for -F -) and
-# in the file of -F <file> after "git commit" (also -aF, -Ffile,
-# --file=file, quoted), relative to the working directory of the session,
-# of the hook, or the project. A message written in an editor, an addition
-# named in other words, "の追加:" used for a real addition, a file path with
-# spaces, git -C and cd before the commit, and a check line marked "違う"
-# are not seen; the review of the reported design is the defense there.
+# judged, and each -m (also -am, -m"x", --message) starts a line, as in
+# the message git makes. The message is looked for in the command (-m, a
+# here-document for -F -) and in the file of -F <file> after the first "git
+# commit" (also -aF, -Ffile, --file=file, quoted), relative to the working
+# directory of the session, of the hook, or the project. A message written
+# in an editor, an addition named in other words, "の追加:" used for a real
+# addition, a negated approval, a file path with spaces or ~, git -C and cd
+# before the commit, and a check line marked "違う" are not seen; the review
+# of the reported design is the defense there. Why LC_ALL=C: [[:space:]]
+# matched the ideographic space only in a UTF-8 locale, so the result
+# depended on the locale.
 if has "$git_commit"; then
   root=${CLAUDE_PROJECT_DIR:-.}
   session_cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null | tr -d '\r')
   msg=$cmd
-  after=$(printf '%s' "$cmd" | tr '\n' ' ' | sed -E "s/^.*${git_commit}//")
-  file=$(printf '%s' " $after" | grep -aoE '[[:space:]](-[[:alnum:]]*F|--file)([[:space:]]+|=)?[^[:space:]|;&]+' | head -n 1 |
+  # Why the mark: sed has no lazy .*, and only the first "git commit" is
+  # the commit whose message this is.
+  after=$(printf '%s' "$cmd" | tr '\n' ' ' | sed -E "s/${git_commit}/@GIT-COMMIT@/; s/^.*@GIT-COMMIT@//")
+  file=$(printf '%s' " $after" | grep -aoE '[[:space:]](-[[:alnum:]]*F|--file)([[:space:]]+|=)?[^[:space:]|;&()<>]+' | head -n 1 |
     sed -E 's/^[[:space:]]*(-[[:alnum:]]*F|--file)([[:space:]]+|=)?//' | tr -d "\"'")
   if [ -n "$file" ] && [ "$file" != "-" ]; then
     path=
@@ -166,10 +171,12 @@ $(cat "$path")"
     fi
   fi
   # Why awk: git makes a paragraph of each -m, so each starts a line here.
-  # Why [ \t]: an old mawk does not know [[:space:]].
-  unapproved=$(printf '%s\n' "$msg" | awk '{ gsub(/[ \t]-m[ \t]/, "\n"); print }' |
-    sed -E -e 's/の追加:/の-/g' -e 's/追加:[[:space:]]*なし(。|、|$)/-/g' |
-    grep -a '追加:' | grep -av 'メンテナーが承認')
+  # Why [ \t] and [A-Za-z]: an old mawk does not know [[:space:]]. A quote
+  # or the end after "なし" is the end of a -m.
+  unapproved=$(printf '%s\n' "$msg" |
+    LC_ALL=C awk '{ gsub(/[ \t](-[A-Za-z]*m|--message)([ \t=]|["\047])/, "\n&"); print }' |
+    LC_ALL=C sed -E -e 's/の追加:/の-/g' -e "s/追加:[[:space:]]*なし[[:space:]]*(。|、|\"|'|\$)/-/g" |
+    LC_ALL=C grep -a '追加:' | LC_ALL=C grep -av 'メンテナーが承認')
   if [ -n "$unapproved" ]; then
     emit deny "コミットメッセージに、承認の文や報告した設計にない「追加:」があり、その行に承認が書いてありません。コミットの前にメンテナーに確かめてください。承認を得たら、その追加の行に「(日付)にメンテナーが承認した」と書いてコミットし直してください(AGENTS.mdの「進め方」、docs/incidents/0056)。"
   fi
