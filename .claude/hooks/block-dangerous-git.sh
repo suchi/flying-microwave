@@ -128,33 +128,50 @@ fi
 
 # docs/incidents/0056: a commit whose message lists an addition to the
 # approved design ("追加:" with something other than "なし" after it) waits
-# until the maintainer approves it, and the message then says so
-# ("メンテナーが承認"). "承認" alone is not enough, as every check line starts
-# with "承認との照合". "の追加:" ("テストの追加:") is not such a list. The
-# message is looked for in the command (-m, a here-document for -F -) and in
-# the file of -F <file>, relative to the working directory or the project. A
-# message written in an editor, an addition named in other words and a check
-# line marked "違う" are not seen; the review of the reported design is the
-# defense there.
+# until the maintainer approves it, and the line of the addition then says so
+# ("メンテナーが承認"; the maintainer chose the same line, so that an approval
+# of the whole change elsewhere does not let it through). "の追加:"
+# ("テストの追加:") and "追加: なし" are taken out of a line before it is
+# judged, and each -m starts a line, as in the message git makes. The
+# message is looked for in the command (-m, a here-document for -F -) and
+# in the file of -F <file> after "git commit" (also -aF, -Ffile,
+# --file=file, quoted), relative to the working directory of the session,
+# of the hook, or the project. A message written in an editor, an addition
+# named in other words, "の追加:" used for a real addition, a file path with
+# spaces, git -C and cd before the commit, and a check line marked "違う"
+# are not seen; the review of the reported design is the defense there.
 if has "$git_commit"; then
   root=${CLAUDE_PROJECT_DIR:-.}
+  session_cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null | tr -d '\r')
   msg=$cmd
-  file=$(printf '%s' "$cmd" | grep -oE '(-F|--file)[[:space:]=]+[^[:space:]|;&]+' | head -n 1 |
-    sed -E 's/^(-F|--file)[[:space:]=]+//; s/^"//; s/"$//')
+  after=$(printf '%s' "$cmd" | tr '\n' ' ' | sed -E "s/^.*${git_commit}//")
+  file=$(printf '%s' " $after" | grep -aoE '[[:space:]](-[[:alnum:]]*F|--file)([[:space:]]+|=)?[^[:space:]|;&]+' | head -n 1 |
+    sed -E 's/^[[:space:]]*(-[[:alnum:]]*F|--file)([[:space:]]+|=)?//' | tr -d "\"'")
   if [ -n "$file" ] && [ "$file" != "-" ]; then
-    path=$file
+    path=
     case $file in
-      /*) ;;
-      *) [ -f "$path" ] || path="$root/$file" ;;
+      /*) path=$file ;;
+      *)
+        for dir in "$session_cwd" "$PWD" "$root"; do
+          if [ -n "$dir" ] && [ -f "$dir/$file" ]; then
+            path="$dir/$file"
+            break
+          fi
+        done
+        ;;
     esac
-    if [ -f "$path" ]; then
+    if [ -n "$path" ] && [ -f "$path" ]; then
       msg="$msg
 $(cat "$path")"
     fi
   fi
-  added=$(printf '%s\n' "$msg" | grep '追加:' | grep -v 'の追加:' | grep -v '追加:[[:space:]]*なし')
-  if [ -n "$added" ] && ! printf '%s' "$msg" | grep -q 'メンテナーが承認'; then
-    emit deny "コミットメッセージに、承認の文や報告した設計にない「追加:」があります。コミットの前にメンテナーに確かめてください。承認を得たら、メッセージに「(日付)にメンテナーが承認した」と書いてコミットし直してください(AGENTS.mdの「進め方」、docs/incidents/0056)。"
+  # Why awk: git makes a paragraph of each -m, so each starts a line here.
+  # Why [ \t]: an old mawk does not know [[:space:]].
+  unapproved=$(printf '%s\n' "$msg" | awk '{ gsub(/[ \t]-m[ \t]/, "\n"); print }' |
+    sed -E -e 's/の追加:/の-/g' -e 's/追加:[[:space:]]*なし(。|、|$)/-/g' |
+    grep -a '追加:' | grep -av 'メンテナーが承認')
+  if [ -n "$unapproved" ]; then
+    emit deny "コミットメッセージに、承認の文や報告した設計にない「追加:」があり、その行に承認が書いてありません。コミットの前にメンテナーに確かめてください。承認を得たら、その追加の行に「(日付)にメンテナーが承認した」と書いてコミットし直してください(AGENTS.mdの「進め方」、docs/incidents/0056)。"
   fi
 fi
 
