@@ -114,6 +114,14 @@ SAMPLES = {
         # false positive), and pipefail lets it through.
         ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git log | grep -c 'git commit'"}}, "deny"),
         ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "set -o pipefail; git log | grep -c 'git commit'"}}, None),
+        # docs/incidents/0056: an addition to the approved design stops the
+        # commit until the message says the maintainer approved it. The text
+        # of "_message" is written to msg.txt in the working directory.
+        ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -q -F - <<'X'\nfeat: a\n\n承認との照合: 合う。追加: b。\nX"}}, "deny"),
+        ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -m 'feat: a' -m '承認との照合: 合う。追加: b(2026-12-24にメンテナーが承認した)。'"}}, None),
+        ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -m 'feat: a' -m '承認との照合: 合う。設計にない追加: なし。' -m 'テストの追加: c'"}}, None),
+        ({"_message": "feat: a\n\n承認との照合: 合う。\n承認の文にない追加: b\n", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -F msg.txt"}}, "deny"),
+        ({"_message": "feat: a\n\n承認との照合: 合う。追加はない。\n", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -F msg.txt"}}, None),
         # Plan 0005, D-43 (docs/incidents/0034): a rule document is not read
         # through cut -c, which cuts Japanese text by bytes.
         ({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "grep -n x AGENTS.md | cut -c1-80"}}, "deny"),
@@ -364,6 +372,9 @@ def run_problems(commands, samples, root):
                     # tree of CLAUDE_PROJECT_DIR, and a changed record in root
                     # must not change the result (docs/incidents/0039).
                     run_env = dict(env, CLAUDE_PROJECT_DIR=str(copy_project(temp, root, "clean")))
+                    message = sample.pop("_message", None)
+                    if message is not None:
+                        pathlib.Path(cwd, "msg.txt").write_text(message, encoding="utf-8")
                     project = sample.pop("_project", None)
                     if project is not None:
                         cwd = copy_project(temp, root, project)

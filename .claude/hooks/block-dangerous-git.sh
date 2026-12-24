@@ -126,6 +126,38 @@ if has "$git_commit"; then
   fi
 fi
 
+# docs/incidents/0056: a commit whose message lists an addition to the
+# approved design ("追加:" with something other than "なし" after it) waits
+# until the maintainer approves it, and the message then says so
+# ("メンテナーが承認"). "承認" alone is not enough, as every check line starts
+# with "承認との照合". "の追加:" ("テストの追加:") is not such a list. The
+# message is looked for in the command (-m, a here-document for -F -) and in
+# the file of -F <file>, relative to the working directory or the project. A
+# message written in an editor, an addition named in other words and a check
+# line marked "違う" are not seen; the review of the reported design is the
+# defense there.
+if has "$git_commit"; then
+  root=${CLAUDE_PROJECT_DIR:-.}
+  msg=$cmd
+  file=$(printf '%s' "$cmd" | grep -oE '(-F|--file)[[:space:]=]+[^[:space:]|;&]+' | head -n 1 |
+    sed -E 's/^(-F|--file)[[:space:]=]+//; s/^"//; s/"$//')
+  if [ -n "$file" ] && [ "$file" != "-" ]; then
+    path=$file
+    case $file in
+      /*) ;;
+      *) [ -f "$path" ] || path="$root/$file" ;;
+    esac
+    if [ -f "$path" ]; then
+      msg="$msg
+$(cat "$path")"
+    fi
+  fi
+  added=$(printf '%s\n' "$msg" | grep '追加:' | grep -v 'の追加:' | grep -v '追加:[[:space:]]*なし')
+  if [ -n "$added" ] && ! printf '%s' "$msg" | grep -q 'メンテナーが承認'; then
+    emit deny "コミットメッセージに、承認の文や報告した設計にない「追加:」があります。コミットの前にメンテナーに確かめてください。承認を得たら、メッセージに「(日付)にメンテナーが承認した」と書いてコミットし直してください(AGENTS.mdの「進め方」、docs/incidents/0056)。"
+  fi
+fi
+
 # Plan 0005, D-43 (docs/incidents/0034): rule documents are read whole.
 # cut -c cuts Japanese text by bytes, so far less than intended was read. A
 # pipe into cut -c in a command that names a rule document stops it. cut -c
