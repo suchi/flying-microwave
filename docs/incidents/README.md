@@ -86,3 +86,4 @@
 | [0054](0054-readme-check-against-hidden-extras.md) | 利用者向けREADMEの検査が、隠し要素のスイッチを書かない決まりと食い違った | 2026-12-19 |
 | [0055](0055-summary-comment-posted-to-another-pr.md) | レビューのまとめコメントを、推測した番号で別のPRに投稿した | 2026-12-22 |
 | [0056](0056-addition-committed-before-asking.md) | 承認の文にない追加を、確かめずにコミットした(再発) | 2026-12-23 |
+| [0057](0057-hook-replaced-in-two-edits.md) | 登録した場所のフックを、2回のEditで置き換えた | 2026-12-24 |
