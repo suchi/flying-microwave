@@ -152,6 +152,17 @@ const GREET_NEAR: f32 = 3.0;
 const GREET_DEPTH: f32 = 3.0;
 const GREET_STEPS: u32 = 2 * STEPS_PER_SECOND;
 const GREET_COOL_STEPS: u32 = 20 * STEPS_PER_SECOND;
+/// T-15: how fast everything flies on a Monday, and in how many seconds the
+/// pace turns when the date changes (plan 0016, D-4).
+const MONDAY_PACE: f32 = 0.85;
+const MONDAY_EDGE: f32 = 2.0;
+/// T-07: after how many steps of the simulation everything keeps warm, in
+/// how many seconds it turns, and how fast and how bright it is then (plan
+/// 0016, D-5).
+const WARM_AFTER_STEPS: u32 = 2 * 60 * 60 * STEPS_PER_SECOND;
+const WARM_EDGE: f32 = 30.0;
+const WARM_PACE: f32 = 0.8;
+const WARM_LIGHT: f32 = 0.85;
 
 /// A show of plan 0014: something that happens to the whole view for a
 /// while, one at a time (D-3).
@@ -550,6 +561,12 @@ pub struct World {
     /// The local date and time the caller told last (plan 0016, D-1).
     date: Option<LocalDate>,
     time: Option<LocalTime>,
+    /// The pace of Monday, from [`MONDAY_PACE`] to 1 (T-15), and how far
+    /// everything keeps warm, from 0 to 1 (T-07).
+    monday: f32,
+    warm: f32,
+    /// Steps since the world was created (T-07).
+    age: u32,
 }
 
 impl World {
@@ -597,6 +614,9 @@ impl World {
             seasonal: params.seasonal,
             date: None,
             time: None,
+            monday: 1.0,
+            warm: 0.0,
+            age: 0,
         };
         world.next_show = world.show_gap();
         // Start in the state the respawn keeps (see `respawn`): depths spread
@@ -704,6 +724,7 @@ impl World {
     /// it.
     fn step(&mut self) {
         let dt = TIME_STEP.as_secs_f32();
+        self.run_pace(dt);
         self.run_shows(dt);
         // Where food bursts out this step: the position and the velocity of
         // each microwave whose timer reached zero.
@@ -1147,10 +1168,41 @@ impl World {
         self.reversed = on;
     }
 
+    /// Turns the pace of Monday toward the date and keeps warm after two
+    /// hours, once a step (plan 0016, D-4 and D-5), with `theme.seasonal`.
+    fn run_pace(&mut self, dt: f32) {
+        self.age = self.age.saturating_add(1);
+        let monday =
+            self.seasonal && self.date.and_then(crate::clock::weekday) == Some(Weekday::Monday);
+        let target = if monday { MONDAY_PACE } else { 1.0 };
+        let turn = (1.0 - MONDAY_PACE) / MONDAY_EDGE * dt;
+        self.monday = if self.monday < target {
+            (self.monday + turn).min(target)
+        } else {
+            (self.monday - turn).max(target)
+        };
+        if self.seasonal && self.age >= WARM_AFTER_STEPS {
+            self.warm = (self.warm + dt / WARM_EDGE).min(1.0);
+        }
+    }
+
+    /// How fast everything flies against its own speed: slower on a Monday
+    /// and when it keeps warm, the two multiplied (plan 0016, D-5).
+    fn pace(&self) -> f32 {
+        self.monday * (1.0 - (1.0 - WARM_PACE) * self.warm)
+    }
+
     /// How much light falls on the bodies and the food, from 0 to 1: below
-    /// 1 during a silhouette (O-28). Callers multiply the light of the time
-    /// of day by it.
+    /// 1 during a silhouette (O-28) and when everything keeps warm (plan
+    /// 0016, T-07), the two multiplied. Callers multiply the light of the
+    /// time of day by it; the light inside and the LEDs stay as they are.
     pub fn light(&self) -> f32 {
+        let warm = 1.0 - (1.0 - WARM_LIGHT) * self.warm;
+        warm * self.silhouette()
+    }
+
+    /// The light of a silhouette (O-28), 1 when none runs.
+    fn silhouette(&self) -> f32 {
         let Some(show) = self.show.filter(|s| s.kind == ShowKind::Silhouette) else {
             return 1.0;
         };
@@ -1211,7 +1263,7 @@ impl World {
             // O-28: left for right, turned over smoothly (plan 0015, D-1).
             v.x *= 1.0 - 2.0 * self.ramp_of(ShowKind::Mirror, MIRROR_EDGE);
         }
-        Vec3::new(v.x * cos - v.y * sin, v.x * sin + v.y * cos, v.z).scale(sign)
+        Vec3::new(v.x * cos - v.y * sin, v.x * sin + v.y * cos, v.z).scale(sign * self.pace())
     }
 
     /// `v` of `f` turned toward its circle while an orbit runs.
@@ -2969,6 +3021,84 @@ mod tests {
         assert_eq!(foods(timed_world(false, WEDNESDAY, time(7, 0, 0))), before);
         assert_eq!(foods(timed_world(false, FRIDAY, time(20, 0, 0))), before);
         assert!((plain.iter().sum::<f32>() - 1.0).abs() < 1e-4);
+    }
+
+    /// How fast the first flyer of `w` moves now against its own speed.
+    fn pace_of(w: &World) -> f32 {
+        let f = w.flyers[0];
+        w.moving(&f).length() / f.velocity.length()
+    }
+
+    const MONDAY: (u16, u8, u8) = (2026, 12, 28);
+
+    #[test]
+    fn on_monday_everything_flies_a_little_slower_all_day() {
+        let mut w = timed_world(true, MONDAY, time(9, 0, 0));
+        // It turns smoothly over two seconds (plan 0016, D-4).
+        run_steps(&mut w, STEPS_PER_SECOND);
+        let half = pace_of(&w);
+        assert!(half < 1.0 - 0.01 && half > 0.85 + 0.01, "{half}");
+        run_steps(&mut w, STEPS_PER_SECOND);
+        assert!((pace_of(&w) - 0.85).abs() < 1e-4, "{}", pace_of(&w));
+        w.set_time(time(23, 59, 59));
+        run_steps(&mut w, STEPS_PER_SECOND);
+        assert!((pace_of(&w) - 0.85).abs() < 1e-4);
+        // The next day it turns back in two seconds.
+        w.set_date(date(2026, 12, 29));
+        w.set_time(time(0, 0, 0));
+        run_steps(&mut w, STEPS_PER_SECOND);
+        let back = pace_of(&w);
+        assert!(back > 0.85 + 0.01 && back < 1.0 - 0.01, "{back}");
+        run_steps(&mut w, STEPS_PER_SECOND);
+        assert!((pace_of(&w) - 1.0).abs() < 1e-4);
+        // Not on other days, nor with `theme.seasonal` off (D-10).
+        for (seasonal, day) in [(true, WEDNESDAY), (true, FRIDAY), (false, MONDAY)] {
+            let mut w = timed_world(seasonal, day, time(12, 0, 0));
+            run_steps(&mut w, STEPS_PER_SECOND * 3);
+            assert!((pace_of(&w) - 1.0).abs() < 1e-6, "{seasonal} {day:?}");
+        }
+    }
+
+    #[test]
+    fn after_two_hours_everything_keeps_warm() {
+        let mut w = timed_world(true, WEDNESDAY, time(12, 0, 0));
+        // Just before two hours.
+        w.age = WARM_AFTER_STEPS - STEPS_PER_SECOND;
+        run_steps(&mut w, STEPS_PER_SECOND - 1);
+        assert_eq!((pace_of(&w), w.light()), (1.0, 1.0));
+        // Then it turns over 30 seconds (plan 0016, D-5).
+        run_steps(&mut w, STEPS_PER_SECOND * 15);
+        let (pace, light) = (pace_of(&w), w.light());
+        assert!(pace < 0.99 && pace > 0.81, "{pace}");
+        assert!(light < 0.99 && light > 0.86, "{light}");
+        run_steps(&mut w, STEPS_PER_SECOND * 16);
+        assert!((pace_of(&w) - 0.8).abs() < 1e-4, "{}", pace_of(&w));
+        assert!((w.light() - 0.85).abs() < 1e-4, "{}", w.light());
+        // It stays warm.
+        run_steps(&mut w, STEPS_PER_SECOND * 60);
+        assert!((pace_of(&w) - 0.8).abs() < 1e-4);
+        // A silhouette darkens it further.
+        w.start_show(ShowKind::Silhouette);
+        run_steps(&mut w, STEPS_PER_SECOND * 5);
+        assert!((w.light() - 0.85 * SILHOUETTE_LIGHT).abs() < 1e-4);
+        // On a Monday the two multiply.
+        let mut w = timed_world(true, MONDAY, time(12, 0, 0));
+        w.age = WARM_AFTER_STEPS;
+        run_steps(&mut w, STEPS_PER_SECOND * 31);
+        assert!((pace_of(&w) - 0.85 * 0.8).abs() < 1e-4, "{}", pace_of(&w));
+        // Not with `theme.seasonal` off (D-10).
+        let mut w = timed_world(false, WEDNESDAY, time(12, 0, 0));
+        w.age = WARM_AFTER_STEPS;
+        run_steps(&mut w, STEPS_PER_SECOND * 31);
+        assert_eq!((pace_of(&w), w.light()), (1.0, 1.0));
+    }
+
+    #[test]
+    fn two_hours_are_counted_in_steps_of_the_simulation() {
+        assert_eq!(WARM_AFTER_STEPS, 2 * 60 * 60 * STEPS_PER_SECOND);
+        let mut w = timed_world(true, WEDNESDAY, time(12, 0, 0));
+        run_steps(&mut w, 10);
+        assert_eq!(w.age, 10);
     }
 
     #[test]
