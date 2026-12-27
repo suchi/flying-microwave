@@ -27,7 +27,7 @@ use std::time::Duration;
 
 use std::f32::consts::FRAC_PI_2;
 
-use crate::clock::{ClockMode, Led, LocalDate};
+use crate::clock::{ClockMode, Led, LocalDate, LocalTime, Weekday};
 use crate::rng::Rng;
 use crate::sim::{MAX_ELAPSED, SimParams, TIME_STEP};
 use crate::space::{Mat4, Quat, Vec3};
@@ -341,6 +341,38 @@ fn shape_and_color(pick: u64) -> (Shape, u8) {
     (shape, colors[((pick / 6) % colors.len() as u64) as usize])
 }
 
+/// The weights of the kinds of food in [`Food::ALL`] (bento, popcorn, mug
+/// and bun) at the local time `time` of `date` (plan 0016, D-3): one each,
+/// but the mug in the morning, the bento at noon and the bun at night weigh
+/// 3, and on a Friday night the popcorn weighs 4 instead (T-03 and T-08).
+/// Without `theme.seasonal` or the time, one each (D-10).
+fn food_weights(time: Option<LocalTime>, date: Option<LocalDate>, seasonal: bool) -> [u64; 4] {
+    let Some(t) = time.filter(|_| seasonal) else {
+        return [1, 1, 1, 1];
+    };
+    let friday = date.and_then(crate::clock::weekday) == Some(Weekday::Friday);
+    match t.hour {
+        5..=9 => [1, 1, 3, 1],
+        11..=13 => [3, 1, 1, 1],
+        18..=23 if friday => [1, 4, 1, 1],
+        18..=23 => [1, 1, 1, 3],
+        _ => [1, 1, 1, 1],
+    }
+}
+
+/// The food of one random draw `pick` by the `weights` of [`Food::ALL`]: with
+/// one each, the food of `pick % 4`, as before plan 0016 (N-02).
+fn food_of(pick: u64, weights: [u64; 4]) -> Food {
+    let mut u = pick % weights.iter().sum::<u64>();
+    for (food, weight) in Food::ALL.into_iter().zip(weights) {
+        if u < weight {
+            return food;
+        }
+        u -= weight;
+    }
+    Food::Bun
+}
+
 /// Where and how to draw one flyer, interpolated for the current frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FlyerInstance {
@@ -513,6 +545,11 @@ pub struct World {
     reversed: bool,
     /// The heading: 1 forward, -1 reversed; it turns around smoothly.
     heading: f32,
+    /// `theme.seasonal` (plan 0016, D-10).
+    seasonal: bool,
+    /// The local date and time the caller told last (plan 0016, D-1).
+    date: Option<LocalDate>,
+    time: Option<LocalTime>,
 }
 
 impl World {
@@ -557,6 +594,9 @@ impl World {
             next_show: 0,
             reversed: false,
             heading: 1.0,
+            seasonal: params.seasonal,
+            date: None,
+            time: None,
         };
         world.next_show = world.show_gap();
         // Start in the state the respawn keeps (see `respawn`): depths spread
@@ -1012,8 +1052,9 @@ impl World {
         let pick = rng.next_u64() >> 32;
         let (shape, color) = shape_and_color(pick);
         let (kind, shape) = if food {
-            let food = Food::ALL[(pick % Food::ALL.len() as u64) as usize];
-            (Kind::Food(food), Shape::Standard)
+            // The same draw, mapped by the time of day (plan 0016, N-02).
+            let weights = food_weights(self.time, self.date, self.seasonal);
+            (Kind::Food(food_of(pick, weights)), Shape::Standard)
         } else {
             (Kind::Microwave, shape)
         };
@@ -1091,6 +1132,14 @@ impl World {
     pub fn set_date(&mut self, date: Option<LocalDate>) {
         let on = crate::theme::reversed_day(date, self.surprises);
         self.set_reversed(on);
+        self.date = date;
+    }
+
+    /// Tells the world the local time of day, with [`World::set_date`]
+    /// before it is advanced (plan 0016, D-1): the food that appears
+    /// follows the time of day and the weekday (T-03 and T-08).
+    pub fn set_time(&mut self, time: Option<LocalTime>) {
+        self.time = time;
     }
 
     /// Asks for the reversed day or not; it also needs `extras.surprises`.
@@ -2789,6 +2838,137 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(looks(true), looks(false));
+    }
+
+    // Plan 0016.
+
+    fn date(year: u16, month: u8, day: u8) -> Option<LocalDate> {
+        Some(LocalDate { year, month, day })
+    }
+
+    fn time(hour: u8, minute: u8, second: u8) -> Option<LocalTime> {
+        Some(LocalTime {
+            hour,
+            minute,
+            second,
+        })
+    }
+
+    /// A Wednesday and a Friday (plan 0016, D-3).
+    const WEDNESDAY: (u16, u8, u8) = (2027, 1, 6);
+    const FRIDAY: (u16, u8, u8) = (2027, 1, 8);
+
+    /// The share of each food in `Food::ALL` among `n` food items drawn by
+    /// `w`, and the next draw of `w.rng` after them.
+    fn food_shares(w: &mut World, n: u32) -> ([f32; 4], u64) {
+        let mut seen = [0u32; 4];
+        for _ in 0..n {
+            let f = w.spawn(Vec3::new(0.0, 0.0, -15.0), true);
+            let Kind::Food(food) = f.kind else {
+                panic!("{f:?}")
+            };
+            seen[Food::ALL.iter().position(|&k| k == food).unwrap()] += 1;
+        }
+        (seen.map(|c| c as f32 / n as f32), w.rng.next_u64())
+    }
+
+    fn timed_world(seasonal: bool, day: (u16, u8, u8), at: Option<LocalTime>) -> World {
+        let mut w = World::new(
+            211,
+            ASPECT,
+            SimParams {
+                seasonal,
+                ..SimParams::default()
+            },
+            Style::Tumbling,
+        );
+        w.next_show = u32::MAX;
+        w.set_date(date(day.0, day.1, day.2));
+        w.set_time(at);
+        w
+    }
+
+    #[test]
+    fn the_food_weights_follow_the_time_of_day_and_friday_night() {
+        // Bento, popcorn, mug and bun (plan 0016, D-3).
+        let weights = |day: (u16, u8, u8), hour, minute| {
+            food_weights(time(hour, minute, 0), date(day.0, day.1, day.2), true)
+        };
+        let plain = [1, 1, 1, 1];
+        let morning = [1, 1, 3, 1];
+        let noon = [3, 1, 1, 1];
+        let night = [1, 1, 1, 3];
+        let friday_night = [1, 4, 1, 1];
+        for (hour, minute, want) in [
+            (0, 0, plain),
+            (4, 59, plain),
+            (5, 0, morning),
+            (9, 59, morning),
+            (10, 0, plain),
+            (10, 59, plain),
+            (11, 0, noon),
+            (13, 59, noon),
+            (14, 0, plain),
+            (17, 59, plain),
+            (18, 0, night),
+            (23, 59, night),
+        ] {
+            assert_eq!(weights(WEDNESDAY, hour, minute), want, "{hour}:{minute}");
+        }
+        assert_eq!(weights(FRIDAY, 18, 0), friday_night);
+        assert_eq!(weights(FRIDAY, 23, 59), friday_night);
+        // Friday morning and noon are as on other days.
+        assert_eq!(weights(FRIDAY, 7, 0), morning);
+        assert_eq!(weights(FRIDAY, 12, 0), noon);
+        // Saturday night is a night as on other days.
+        assert_eq!(weights((2027, 1, 9), 20, 0), night);
+        // No theme without `theme.seasonal`, the time or, for Friday, the
+        // date.
+        let (y, m, d) = WEDNESDAY;
+        assert_eq!(food_weights(time(7, 0, 0), date(y, m, d), false), plain);
+        assert_eq!(food_weights(None, date(y, m, d), true), plain);
+        assert_eq!(food_weights(time(20, 0, 0), None, true), night);
+        assert_eq!(food_weights(time(24, 0, 0), date(y, m, d), true), plain);
+    }
+
+    #[test]
+    fn more_mugs_in_the_morning_bentos_at_noon_and_buns_at_night() {
+        let n = 20_000;
+        for (hour, most) in [(7, Food::Mug), (12, Food::Bento), (20, Food::Bun)] {
+            let mut w = timed_world(true, WEDNESDAY, time(hour, 0, 0));
+            let (shares, _) = food_shares(&mut w, n);
+            for (food, share) in Food::ALL.iter().zip(shares) {
+                let want = if *food == most { 0.5 } else { 1.0 / 6.0 };
+                assert!((share - want).abs() < 0.02, "{hour}: {food:?} {share}");
+            }
+        }
+        // Friday night: popcorn, 4 of 7.
+        let mut w = timed_world(true, FRIDAY, time(21, 0, 0));
+        let (shares, _) = food_shares(&mut w, n);
+        assert!((shares[1] - 4.0 / 7.0).abs() < 0.02, "{shares:?}");
+    }
+
+    #[test]
+    fn the_time_of_day_does_not_change_the_draws_of_the_flyers() {
+        // N-02: the same draws, only the table that maps them changes.
+        let (plain, after) = food_shares(&mut timed_world(true, WEDNESDAY, None), 2000);
+        for at in [time(7, 0, 0), time(12, 0, 0), time(20, 0, 0)] {
+            let mut w = timed_world(true, FRIDAY, at);
+            let (_, next) = food_shares(&mut w, 2000);
+            assert_eq!(next, after, "{at:?}");
+        }
+        // Outside the times, and with `theme.seasonal` off, the food is the
+        // same as before.
+        let foods = |mut w: World| {
+            (0..500)
+                .map(|_| w.spawn(Vec3::new(0.0, 0.0, -15.0), true).kind)
+                .collect::<Vec<_>>()
+        };
+        let before = foods(timed_world(true, WEDNESDAY, None));
+        assert_eq!(foods(timed_world(true, WEDNESDAY, time(15, 0, 0))), before);
+        assert_eq!(foods(timed_world(false, WEDNESDAY, time(7, 0, 0))), before);
+        assert_eq!(foods(timed_world(false, FRIDAY, time(20, 0, 0))), before);
+        assert!((plain.iter().sum::<f32>() - 1.0).abs() < 1e-4);
     }
 
     #[test]
