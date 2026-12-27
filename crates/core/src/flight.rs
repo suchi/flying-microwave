@@ -135,6 +135,10 @@ const DOLLY_EDGE: f32 = 4.0;
 /// (plan 0016, D-8).
 const PULL: f32 = 2.0;
 const PULL_EDGE: f32 = 4.0;
+/// E-09: how many times a minute a microwave crosses the preview on
+/// average, and its speed factor (plan 0016, D-9).
+const HELLO_RATE: f32 = 1.0;
+const HELLO_SPEED: f32 = 0.5;
 /// Seconds an alignment takes to turn the flyers in and out (plan 0015,
 /// D-1).
 const ALIGN_EDGE: f32 = 2.0;
@@ -502,6 +506,9 @@ struct Flyer {
     /// fixed when the alignment starts or the flyer appears, so that the
     /// turn never jumps (plan 0015, O-17).
     align_sign: f32,
+    /// E-09: crosses the preview and shows `HI` until it leaves (plan
+    /// 0016, D-9).
+    hello: bool,
 }
 
 /// The LED display of a flyer, counted in steps.
@@ -574,6 +581,10 @@ pub struct World {
     warm: f32,
     /// Steps since the world was created (T-07).
     age: u32,
+    /// Whether the world is drawn in the preview, and the steps until a
+    /// microwave crosses it next (plan 0016, E-09).
+    preview: bool,
+    next_hello: u32,
 }
 
 impl World {
@@ -624,8 +635,15 @@ impl World {
             monday: 1.0,
             warm: 0.0,
             age: 0,
+            preview: params.preview,
+            next_hello: 0,
         };
         world.next_show = world.show_gap();
+        // Only the preview draws it, so that the shows elsewhere are drawn
+        // as before.
+        if world.preview {
+            world.next_hello = world.hello_gap();
+        }
         // Start in the state the respawn keeps (see `respawn`): depths spread
         // evenly over the range, flyers spread evenly over the view.
         let food = (0..params.count)
@@ -687,7 +705,9 @@ impl World {
                     Style::Level => toward(position) * level,
                 };
                 let chn = self.show.is_some_and(|s| s.kind == ShowKind::Chn);
-                let led = if clock && f.display != Display::Off {
+                let led = if f.hello {
+                    Led::Hi
+                } else if clock && f.display != Display::Off {
                     Led::Clock
                 } else if chn && f.display != Display::Off {
                     Led::Chn
@@ -741,6 +761,7 @@ impl World {
         let dt = TIME_STEP.as_secs_f32();
         self.run_pace(dt);
         self.run_shows(dt);
+        self.run_hello();
         // Where food bursts out this step: the position and the velocity of
         // each microwave whose timer reached zero.
         let mut bursts = Vec::new();
@@ -1153,6 +1174,7 @@ impl World {
             lag_steps: 0,
             hot,
             align_sign,
+            hello: false,
         }
     }
 
@@ -1305,6 +1327,46 @@ impl World {
             }
         }
         v
+    }
+
+    /// E-09: in the preview, now and then one microwave crosses the middle
+    /// of the view slowly, showing `HI` (plan 0016, D-9). Not one of the
+    /// shows, so it may come during one; one at a time. A hidden surprise:
+    /// only with `extras.surprises`, and with a lit display.
+    fn run_hello(&mut self) {
+        if !(self.preview && self.surprises && self.clock.is_some()) {
+            return;
+        }
+        if self.next_hello > 0 {
+            self.next_hello -= 1;
+            return;
+        }
+        if self.flyers.iter().any(|f| f.hello) {
+            return;
+        }
+        let depth = (DEPTH_RANGE.0 + DEPTH_RANGE.1) / 2.0;
+        let (hx, _) = self.extents(depth + self.pull(), 1.0);
+        let back = if self.motion().0 < 0.0 { -1.0 } else { 1.0 };
+        let mut f = self.spawn_extra(Vec3::new(back * hx, 0.0, -depth), false);
+        if f.shape == Shape::Dial {
+            // The dial shape has no LED.
+            f.shape = Shape::Standard;
+            f.color = Shape::Standard.colors()[0];
+        }
+        f.velocity = Vec3::new(-self.speed * HELLO_SPEED, 0.0, 0.0);
+        // The clock, so that no timer bursts food out of it.
+        f.display = Display::Clock;
+        f.hot = false;
+        f.hello = true;
+        self.flyers.push(f);
+        self.next_hello = self.hello_gap();
+    }
+
+    /// Steps until the next crossing of the preview: uniform up to twice
+    /// the average gap, as [`World::show_gap`].
+    fn hello_gap(&mut self) -> u32 {
+        let mean = 60.0 * STEPS_PER_SECOND as f32 / HELLO_RATE;
+        self.events.range_f32(0.0, 2.0 * mean) as u32
     }
 
     /// How far the camera is pulled back now (plan 0016, D-8).
@@ -1777,6 +1839,7 @@ mod tests {
             lag_steps: 0,
             hot: false,
             align_sign: 1.0,
+            hello: false,
         }
     }
 
@@ -3313,6 +3376,107 @@ mod tests {
             w.rng.next_u64()
         };
         assert_eq!(draws(true), draws(false));
+    }
+
+    /// A world of the preview whose own shows never start.
+    fn preview_world(seed: u64, params: SimParams) -> World {
+        let mut w = World::new(
+            seed,
+            ASPECT,
+            SimParams {
+                preview: true,
+                ..params
+            },
+            Style::Tumbling,
+        );
+        w.next_show = u32::MAX;
+        w
+    }
+
+    fn hellos(w: &World) -> Vec<Flyer> {
+        w.flyers.iter().filter(|f| f.hello).copied().collect()
+    }
+
+    #[test]
+    fn in_the_preview_a_microwave_crosses_the_middle_slowly_saying_hi() {
+        let mut w = preview_world(251, SimParams::default());
+        w.next_hello = 0;
+        w.step();
+        let h = hellos(&w);
+        assert_eq!(h.len(), 1);
+        let f = h[0];
+        assert!(f.temporary && !f.show && f.kind == Kind::Microwave);
+        assert_ne!(f.shape, Shape::Dial);
+        // At the height of the middle, half the speed, across (D-9).
+        let depth = (DEPTH_RANGE.0 + DEPTH_RANGE.1) / 2.0;
+        assert_eq!((f.position.y, f.position.z), (0.0, -depth));
+        assert!(close(f.velocity, Vec3::new(-0.5 * w.speed, 0.0, 0.0), 1e-5));
+        let (hx, _) = w.extents(depth, 1.0);
+        assert!(f.position.x > hx - 0.1, "{:?}", f.position);
+        // It says `HI` while it is in the view, then it is gone.
+        let mut steps = 0;
+        while !hellos(&w).is_empty() {
+            let i = w.flyers.iter().position(|f| f.hello).unwrap();
+            assert_eq!(w.instances()[i].led, Led::Hi);
+            w.step();
+            steps += 1;
+            assert!(steps < STEPS_PER_SECOND * 60, "{steps}");
+        }
+        let width = 2.0 * hx / (0.5 * w.speed);
+        let seconds = steps as f32 / STEPS_PER_SECOND as f32;
+        assert!((seconds - width).abs() < 1.0, "{seconds} {width}");
+        // Over a running show too: it is not one of the shows.
+        let mut w = preview_world(251, SimParams::default());
+        w.start_show(ShowKind::Dolly);
+        w.next_hello = 0;
+        w.step();
+        assert_eq!(hellos(&w).len(), 1);
+        assert_eq!(w.show.map(|s| s.kind), Some(ShowKind::Dolly));
+    }
+
+    #[test]
+    fn the_preview_has_one_crossing_a_minute_on_average() {
+        let mut w = preview_world(257, SimParams::default());
+        let mut came = 0;
+        let mut most = 0;
+        let mut before = 0;
+        for _ in 0..STEPS_PER_SECOND * 60 * 60 {
+            w.step();
+            let now = hellos(&w).len();
+            if now > before {
+                came += 1;
+            }
+            most = most.max(now);
+            before = now;
+        }
+        // One at a time; about one a minute, waiting while one crosses.
+        assert_eq!(most, 1);
+        assert!((35..75).contains(&came), "{came}");
+    }
+
+    #[test]
+    fn the_crossing_needs_the_preview_the_surprises_and_a_lit_clock() {
+        let never = |mut w: World| {
+            for _ in 0..STEPS_PER_SECOND * 60 * 10 {
+                w.step();
+                assert!(hellos(&w).is_empty());
+            }
+        };
+        never(show_world(263));
+        never(preview_world(
+            263,
+            SimParams {
+                surprises: false,
+                ..SimParams::default()
+            },
+        ));
+        never(preview_world(
+            263,
+            SimParams {
+                clock_enabled: false,
+                ..SimParams::default()
+            },
+        ));
     }
 
     #[test]
