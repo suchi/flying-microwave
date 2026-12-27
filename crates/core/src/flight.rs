@@ -131,6 +131,10 @@ const MIRROR_EDGE: f32 = 2.0;
 /// (plan 0015, D-1).
 const DOLLY: f32 = 3.0;
 const DOLLY_EDGE: f32 = 4.0;
+/// How far the camera goes back during a pull-back, and in how many seconds
+/// (plan 0016, D-8).
+const PULL: f32 = 2.0;
+const PULL_EDGE: f32 = 4.0;
 /// Seconds an alignment takes to turn the flyers in and out (plan 0015,
 /// D-1).
 const ALIGN_EDGE: f32 = 2.0;
@@ -193,6 +197,8 @@ enum ShowKind {
     Align,
     /// E-04 (plan 0015): five microwaves pass in a V.
     Formation,
+    /// O-26, the rest (plan 0016): the camera goes back and returns.
+    PullBack,
 }
 
 impl ShowKind {
@@ -217,7 +223,7 @@ impl ShowKind {
 /// Each show, how often it comes (times a minute on average) and how long
 /// it lasts in seconds; 0 brings flyers and lasts until they have crossed
 /// the view (plan 0014, D-2 and D-3).
-const SHOWS: [(ShowKind, f32, f32); 11] = [
+const SHOWS: [(ShowKind, f32, f32); 12] = [
     (ShowKind::Reverse, 1.0 / 12.0, 4.0),
     (ShowKind::Chn, 1.0 / 8.0, 2.0),
     (ShowKind::FoodLine, 1.0 / 6.0, 0.0),
@@ -229,6 +235,7 @@ const SHOWS: [(ShowKind, f32, f32); 11] = [
     (ShowKind::Dolly, 1.0 / 8.0, 12.0),
     (ShowKind::Align, 1.0 / 8.0, 10.0),
     (ShowKind::Formation, 1.0 / 10.0, 0.0),
+    (ShowKind::PullBack, 1.0 / 10.0, 12.0),
 ];
 
 /// The running show and how far it is.
@@ -655,6 +662,8 @@ impl World {
         // O-26: the camera comes closer, so everything is drawn nearer; the
         // flyers themselves stay where they are (plan 0015, D-1).
         let dolly = DOLLY * self.ramp_of(ShowKind::Dolly, DOLLY_EDGE);
+        // The rest of O-26: the camera goes back (plan 0016, D-8).
+        let pull = self.pull();
         let align = self.ramp_of(ShowKind::Align, ALIGN_EDGE);
         // T-10 and T-05: every lit display shows the clock, whose mask the
         // caller makes; the timers run on beneath (plan 0016, D-6 and D-7).
@@ -664,7 +673,7 @@ impl World {
         for f in &self.flyers {
             let instance = {
                 let mut position = f.prev_position + (f.position - f.prev_position).scale(alpha);
-                position.z += dolly;
+                position.z += dolly - pull;
                 let orientation = match self.style {
                     Style::Tumbling => {
                         let own = spun(f, alpha);
@@ -925,8 +934,11 @@ impl World {
     /// left the view through a side it moves toward: through the left when
     /// it moves left (or not at all), the right when it moves right, and so
     /// for the bottom and the top.
+    ///
+    /// While the camera is pulled back, the view is that of a flyer farther
+    /// by the pull (plan 0016, D-8).
     fn outside_moving(&self, p: Vec3, size: f32, moving: Vec3) -> bool {
-        let (hx, hy) = self.extents(-p.z, size);
+        let (hx, hy) = self.extents(-p.z + self.pull(), size);
         let x = if moving.x > 0.0 { p.x > hx } else { p.x < -hx };
         let y = if moving.y > 0.0 { p.y > hy } else { p.y < -hy };
         x || y
@@ -1013,7 +1025,9 @@ impl World {
                 break depth;
             }
         };
-        let (hx, hy) = self.half_extents(depth);
+        // The depth is drawn as before; the flyer enters from outside the
+        // view seen from where the camera is pulled back to (plan 0016, D-8).
+        let (hx, hy) = self.extents(depth + self.pull(), 1.0);
         let top = 2.0 * hx;
         let right = 2.0 * hy;
         let u = self.rng.range_f32(0.0, top + 2.0 * right);
@@ -1291,6 +1305,11 @@ impl World {
             }
         }
         v
+    }
+
+    /// How far the camera is pulled back now (plan 0016, D-8).
+    fn pull(&self) -> f32 {
+        PULL * self.ramp_of(ShowKind::PullBack, PULL_EDGE)
     }
 
     /// [`Show::ramp`] of the running show if it is `kind`, else 0.
@@ -3214,6 +3233,86 @@ mod tests {
         run_steps(&mut w, STEPS_PER_SECOND * 20);
         let displays: Vec<Display> = w.flyers.iter().map(|f| f.display).collect();
         assert_eq!((displays, w.flyers.len()), (plain.0, plain.1));
+    }
+
+    #[test]
+    fn a_pull_back_takes_the_camera_back_and_returns_without_moving_the_flyers() {
+        let mut w = show_world(233);
+        let z = |w: &World| {
+            w.instances()
+                .iter()
+                .map(|i| i.position.z)
+                .collect::<Vec<_>>()
+        };
+        let before = z(&w);
+        let at = |w: &mut World, t: f32| {
+            at_show(w, ShowKind::PullBack, t);
+            z(w)
+        };
+        // Back by 2 over 4 seconds, held 4 and back in 4 (plan 0016, D-8).
+        for (a, b) in at(&mut w, 6.0).iter().zip(&before) {
+            assert!((b - a - PULL).abs() < 1e-4, "{a} {b}");
+        }
+        for t in [2.0, 10.0] {
+            for (a, b) in at(&mut w, t).iter().zip(&before) {
+                assert!(b - a > 0.0 && b - a < PULL, "{t}: {a} {b}");
+            }
+        }
+        for (a, b) in at(&mut w, 0.0).iter().zip(&before) {
+            assert!((a - b).abs() < 1e-6);
+        }
+        assert_eq!(PULL, 2.0);
+        assert!(!ShowKind::PullBack.is_surprise());
+        let (_, rate, seconds) = SHOWS.iter().find(|s| s.0 == ShowKind::PullBack).unwrap();
+        assert_eq!((*rate, *seconds), (1.0 / 10.0, 12.0));
+        let mut w = show_world(233);
+        w.start_show(ShowKind::PullBack);
+        run_steps(&mut w, STEPS_PER_SECOND * 13);
+        assert!(w.show.is_none());
+        assert_eq!(kept(&w), before.len());
+    }
+
+    #[test]
+    fn a_pull_back_widens_the_view_where_flyers_leave_and_enter() {
+        let mut w = show_world(239);
+        let depth = 15.0;
+        let (hx, hy) = w.extents(depth, 1.0);
+        let (wide_x, wide_y) = w.extents(depth + PULL, 1.0);
+        // Past the left edge of the view, but still seen from farther back.
+        let mut f = flyer_at(Vec3::new(-(hx + wide_x) / 2.0, 0.0, -depth), 1.0);
+        assert!(w.gone(&f, DIRECTION));
+        at_show(&mut w, ShowKind::PullBack, 6.0);
+        assert!(!w.gone(&f, DIRECTION));
+        f.position.x = -wide_x - 0.01;
+        assert!(w.gone(&f, DIRECTION));
+        // Flyers come back from outside the wider view.
+        let n = w.flyers.len();
+        for _ in 0..200 {
+            let f = w.respawn(false);
+            let (ex, ey) = w.extents(-f.position.z + PULL, 1.0);
+            let top = (f.position.y - ey).abs() < 1e-3;
+            let right = (f.position.x - ex).abs() < 1e-3;
+            assert!(top || right, "{:?}", f.position);
+            w.flyers.truncate(n);
+        }
+        assert!(wide_x > hx && wide_y > hy);
+    }
+
+    #[test]
+    fn a_pull_back_does_not_change_the_draws_of_the_flyers() {
+        let draws = |pull: bool| {
+            let mut w = show_world(241);
+            if pull {
+                at_show(&mut w, ShowKind::PullBack, 6.0);
+            }
+            let n = w.flyers.len();
+            for _ in 0..300 {
+                w.respawn(false);
+                w.flyers.truncate(n);
+            }
+            w.rng.next_u64()
+        };
+        assert_eq!(draws(true), draws(false));
     }
 
     #[test]
