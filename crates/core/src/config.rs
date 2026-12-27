@@ -291,6 +291,8 @@ impl Config {
             clock_enabled: self.clock.enabled,
             clock_mode: self.clock.mode,
             surprises: self.extras.surprises,
+            seasonal: self.theme.seasonal,
+            preview: false,
         }
     }
 }
@@ -1262,7 +1264,8 @@ mod tests {
         let c = config(
             "[flight]\ncount = 20\nspeed = 2.5\nscale = 0.5\nfood_count = 7\n\
              [clock]\nenabled = false\nmode = \"timer\"\n\
-             [extras]\nsurprises = false",
+             [extras]\nsurprises = false\n\
+             [theme]\nseasonal = false",
         );
         assert_eq!(
             c.sim_params(),
@@ -1274,6 +1277,8 @@ mod tests {
                 clock_enabled: false,
                 clock_mode: ClockMode::Timer,
                 surprises: false,
+                seasonal: false,
+                preview: false,
             }
         );
         assert_eq!(Config::default().sim_params(), SimParams::default());
