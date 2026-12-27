@@ -656,6 +656,10 @@ impl World {
         // flyers themselves stay where they are (plan 0015, D-1).
         let dolly = DOLLY * self.ramp_of(ShowKind::Dolly, DOLLY_EDGE);
         let align = self.ramp_of(ShowKind::Align, ALIGN_EDGE);
+        // T-10 and T-05: every lit display shows the clock, whose mask the
+        // caller makes; the timers run on beneath (plan 0016, D-6 and D-7).
+        let clock = crate::theme::repdigit_minute(self.time, self.surprises)
+            || crate::theme::countdown(self.time, self.date, self.seasonal);
         let mut out = Vec::with_capacity(self.flyers.len());
         for f in &self.flyers {
             let instance = {
@@ -674,7 +678,9 @@ impl World {
                     Style::Level => toward(position) * level,
                 };
                 let chn = self.show.is_some_and(|s| s.kind == ShowKind::Chn);
-                let led = if chn && f.display != Display::Off {
+                let led = if clock && f.display != Display::Off {
+                    Led::Clock
+                } else if chn && f.display != Display::Off {
                     Led::Chn
                 } else if f.greet > 0 {
                     Led::Hi
@@ -3099,6 +3105,115 @@ mod tests {
         let mut w = timed_world(true, WEDNESDAY, time(12, 0, 0));
         run_steps(&mut w, 10);
         assert_eq!(w.age, 10);
+    }
+
+    /// What the microwaves with a lit display show, in a world of timers
+    /// and clocks at `at` on `day`.
+    fn lit_leds(
+        seasonal: bool,
+        surprises: bool,
+        day: (u16, u8, u8),
+        at: Option<LocalTime>,
+    ) -> Vec<Led> {
+        let mut w = World::new(
+            223,
+            ASPECT,
+            SimParams {
+                seasonal,
+                surprises,
+                ..timers(100, ClockMode::Mixed)
+            },
+            Style::Tumbling,
+        );
+        w.next_show = u32::MAX;
+        w.set_date(date(day.0, day.1, day.2));
+        w.set_time(at);
+        w.step();
+        w.instances()
+            .iter()
+            .filter(|i| i.kind == Kind::Microwave && i.shape != Shape::Dial)
+            .map(|i| i.led)
+            .collect()
+    }
+
+    #[test]
+    fn in_a_repdigit_minute_every_lit_led_shows_the_time() {
+        let before = lit_leds(true, true, WEDNESDAY, time(11, 10, 59));
+        assert!(before.iter().any(|l| matches!(l, Led::Timer { .. })));
+        for at in [
+            time(11, 11, 0),
+            time(22, 22, 30),
+            time(12, 34, 59),
+            time(23, 45, 0),
+        ] {
+            let leds = lit_leds(true, true, WEDNESDAY, at);
+            assert!(leds.iter().all(|&l| l == Led::Clock), "{at:?}");
+            assert_eq!(leds.len(), before.len());
+        }
+        // A hidden surprise: not without `extras.surprises` (D-10), but
+        // whatever `theme.seasonal` is.
+        let off = lit_leds(true, false, WEDNESDAY, time(11, 11, 0));
+        assert!(off.iter().any(|l| matches!(l, Led::Timer { .. })));
+        let seasonal_off = lit_leds(false, true, WEDNESDAY, time(11, 11, 0));
+        assert!(seasonal_off.iter().all(|&l| l == Led::Clock));
+        // Over `Chn`, `HI` and `HOT` too.
+        let mut f = flyer_at(Vec3::new(0.0, 0.0, -15.0), 0.01);
+        f.hot = true;
+        let mut w = world_with(227, Style::Tumbling, f);
+        w.next_show = u32::MAX;
+        w.set_time(time(22, 22, 0));
+        assert_eq!(w.instances()[0].led, Led::Clock);
+        w.flyers[0].hot = false;
+        w.flyers[0].greet = GREET_STEPS;
+        assert_eq!(w.instances()[0].led, Led::Clock);
+        w.start_show(ShowKind::Chn);
+        assert_eq!(w.instances()[0].led, Led::Clock);
+        w.set_time(time(22, 23, 0));
+        assert_eq!(w.instances()[0].led, Led::Chn);
+    }
+
+    #[test]
+    fn in_the_countdown_every_lit_led_shows_the_clock() {
+        // The clock shows the seconds left and then `End` (theme::clock_mask).
+        for (day, at) in [
+            ((2026, 12, 31), time(23, 59, 0)),
+            ((2027, 1, 1), time(0, 0, 4)),
+        ] {
+            let leds = lit_leds(true, true, day, at);
+            assert!(leds.iter().all(|&l| l == Led::Clock), "{at:?}");
+            // Not without `theme.seasonal` (D-10), even with the surprises.
+            let off = lit_leds(false, true, day, at);
+            assert!(off.iter().any(|l| matches!(l, Led::Timer { .. })), "{at:?}");
+        }
+        let after = lit_leds(true, true, (2027, 1, 1), time(0, 0, 5));
+        assert!(after.iter().any(|l| matches!(l, Led::Timer { .. })));
+    }
+
+    #[test]
+    fn the_timers_run_on_beneath_the_time() {
+        // D-6 and D-7: the same timers and the same draws as without it.
+        let run = |at: Option<LocalTime>| {
+            let mut w = World::new(229, ASPECT, timers(20, ClockMode::Timer), Style::Tumbling);
+            w.next_show = u32::MAX;
+            w.set_date(date(2026, 12, 31));
+            w.set_time(at);
+            run_steps(&mut w, STEPS_PER_SECOND * 20);
+            let displays: Vec<Display> = w.flyers.iter().map(|f| f.display).collect();
+            (
+                displays,
+                w.flyers.len(),
+                w.rng.next_u64(),
+                w.events.next_u64(),
+            )
+        };
+        let plain = run(time(15, 0, 0));
+        assert_eq!(run(time(23, 59, 0)), plain);
+        let mut w = World::new(229, ASPECT, timers(20, ClockMode::Timer), Style::Tumbling);
+        w.set_time(time(12, 34, 0));
+        w.next_show = u32::MAX;
+        run_steps(&mut w, STEPS_PER_SECOND * 20);
+        let displays: Vec<Display> = w.flyers.iter().map(|f| f.display).collect();
+        assert_eq!((displays, w.flyers.len()), (plain.0, plain.1));
     }
 
     #[test]

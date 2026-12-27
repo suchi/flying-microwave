@@ -231,6 +231,25 @@ pub fn year_mask(year: u16) -> u32 {
     mask
 }
 
+/// The lit segments for the number `n` on the right digits, without leading
+/// zeros, the colon or the PM dot (the seconds left of plan 0016, D-7), or
+/// nothing lit for more than four digits.
+pub(crate) fn number_mask(n: u32) -> u32 {
+    if n > 9999 {
+        return 0;
+    }
+    let mut mask = 0;
+    let mut rest = n;
+    for digit in (0..DIGITS).rev() {
+        mask |= u32::from(DIGIT_SEGMENTS[(rest % 10) as usize]) << segment_bit(digit, 0);
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    mask
+}
+
 /// What the LED display of one microwave shows (plan 0010, F-03 to F-05).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Led {
@@ -359,6 +378,30 @@ mod tests {
         assert_eq!(on(2027, 4, 31), None);
         assert_eq!(on(2028, 2, 29), Some(Weekday::Tuesday));
         assert_eq!(on(2027, 255, 255), None);
+    }
+
+    #[test]
+    fn numbers_are_lit_on_the_right_digits_without_leading_zeros() {
+        let segments = |mask: u32, digit| (mask >> segment_bit(digit, 0)) & 0x7f;
+        let d = |n: usize| u32::from(DIGIT_SEGMENTS[n]);
+        assert_eq!(
+            [0, 1, 2, 3].map(|k| segments(number_mask(60), k)),
+            [0, 0, d(6), d(0)]
+        );
+        assert_eq!(
+            [0, 1, 2, 3].map(|k| segments(number_mask(1), k)),
+            [0, 0, 0, d(1)]
+        );
+        assert_eq!(
+            [0, 1, 2, 3].map(|k| segments(number_mask(0), k)),
+            [0, 0, 0, d(0)]
+        );
+        assert_eq!(
+            [0, 1, 2, 3].map(|k| segments(number_mask(2027), k)),
+            [d(2), d(0), d(2), d(7)]
+        );
+        assert_eq!(number_mask(10_000), 0);
+        assert_eq!(number_mask(60) & (1 << COLON_BIT | 1 << PM_BIT), 0);
     }
 
     #[test]
