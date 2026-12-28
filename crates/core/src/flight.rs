@@ -1195,7 +1195,13 @@ impl World {
     pub fn set_date(&mut self, date: Option<LocalDate>) {
         let on = crate::theme::reversed_day(date, self.surprises);
         self.set_reversed(on);
+        // The first date the world knows is not a change of the date: the
+        // pace of Monday is that of the day at once (plan 0016, D-4).
+        let first = self.date.is_none();
         self.date = date;
+        if first {
+            self.monday = self.monday_target();
+        }
     }
 
     /// Tells the world the local time of day, with [`World::set_date`]
@@ -1214,9 +1220,7 @@ impl World {
     /// hours, once a step (plan 0016, D-4 and D-5), with `theme.seasonal`.
     fn run_pace(&mut self, dt: f32) {
         self.age = self.age.saturating_add(1);
-        let monday =
-            self.seasonal && self.date.and_then(crate::clock::weekday) == Some(Weekday::Monday);
-        let target = if monday { MONDAY_PACE } else { 1.0 };
+        let target = self.monday_target();
         let turn = (1.0 - MONDAY_PACE) / MONDAY_EDGE * dt;
         self.monday = if self.monday < target {
             (self.monday + turn).min(target)
@@ -1226,6 +1230,14 @@ impl World {
         if self.seasonal && self.age >= WARM_AFTER_STEPS {
             self.warm = (self.warm + dt / WARM_EDGE).min(1.0);
         }
+    }
+
+    /// The pace of Monday for the date: [`MONDAY_PACE`] on a Monday with
+    /// `theme.seasonal`, else 1 (plan 0016, D-4).
+    fn monday_target(&self) -> f32 {
+        let monday =
+            self.seasonal && self.date.and_then(crate::clock::weekday) == Some(Weekday::Monday);
+        if monday { MONDAY_PACE } else { 1.0 }
     }
 
     /// How fast everything flies against its own speed: slower on a Monday
@@ -3121,11 +3133,12 @@ mod tests {
 
     #[test]
     fn on_monday_everything_flies_a_little_slower_all_day() {
+        // Started on a Monday, it is slower from the start: the first date
+        // the world is told is not a change of the date (plan 0016, D-4).
         let mut w = timed_world(true, MONDAY, time(9, 0, 0));
-        // It turns smoothly over two seconds (plan 0016, D-4).
-        run_steps(&mut w, STEPS_PER_SECOND);
-        let half = pace_of(&w);
-        assert!(half < 1.0 - 0.01 && half > 0.85 + 0.01, "{half}");
+        assert!((pace_of(&w) - 0.85).abs() < 1e-4, "{}", pace_of(&w));
+        run_steps(&mut w, 1);
+        assert!((pace_of(&w) - 0.85).abs() < 1e-4, "{}", pace_of(&w));
         run_steps(&mut w, STEPS_PER_SECOND);
         assert!((pace_of(&w) - 0.85).abs() < 1e-4, "{}", pace_of(&w));
         w.set_time(time(23, 59, 59));
@@ -3139,6 +3152,17 @@ mod tests {
         assert!(back > 0.85 + 0.01 && back < 1.0 - 0.01, "{back}");
         run_steps(&mut w, STEPS_PER_SECOND);
         assert!((pace_of(&w) - 1.0).abs() < 1e-4);
+        // From a Sunday into a Monday, it turns smoothly over two seconds.
+        let mut w = timed_world(true, (2026, 12, 27), time(23, 59, 59));
+        run_steps(&mut w, STEPS_PER_SECOND);
+        assert!((pace_of(&w) - 1.0).abs() < 1e-6, "{}", pace_of(&w));
+        w.set_date(date(MONDAY.0, MONDAY.1, MONDAY.2));
+        w.set_time(time(0, 0, 0));
+        run_steps(&mut w, STEPS_PER_SECOND);
+        let half = pace_of(&w);
+        assert!(half < 1.0 - 0.01 && half > 0.85 + 0.01, "{half}");
+        run_steps(&mut w, STEPS_PER_SECOND);
+        assert!((pace_of(&w) - 0.85).abs() < 1e-4, "{}", pace_of(&w));
         // Not on other days, nor with `theme.seasonal` off (D-10).
         for (seasonal, day) in [(true, WEDNESDAY), (true, FRIDAY), (false, MONDAY)] {
             let mut w = timed_world(seasonal, day, time(12, 0, 0));
