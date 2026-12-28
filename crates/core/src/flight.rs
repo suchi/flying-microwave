@@ -3298,10 +3298,10 @@ mod tests {
     #[test]
     fn the_timers_run_on_beneath_the_time() {
         // D-6 and D-7: the same timers and the same draws as without it.
-        let run = |at: Option<LocalTime>| {
+        let run = |day: Option<LocalDate>, at: Option<LocalTime>| {
             let mut w = World::new(229, ASPECT, timers(20, ClockMode::Timer), Style::Tumbling);
             w.next_show = u32::MAX;
-            w.set_date(date(2026, 12, 31));
+            w.set_date(day);
             w.set_time(at);
             run_steps(&mut w, STEPS_PER_SECOND * 20);
             let displays: Vec<Display> = w.flyers.iter().map(|f| f.display).collect();
@@ -3312,14 +3312,13 @@ mod tests {
                 w.events.next_u64(),
             )
         };
-        let plain = run(time(15, 0, 0));
-        assert_eq!(run(time(23, 59, 0)), plain);
-        let mut w = World::new(229, ASPECT, timers(20, ClockMode::Timer), Style::Tumbling);
-        w.set_time(time(12, 34, 0));
-        w.next_show = u32::MAX;
-        run_steps(&mut w, STEPS_PER_SECOND * 20);
-        let displays: Vec<Display> = w.flyers.iter().map(|f| f.display).collect();
-        assert_eq!((displays, w.flyers.len()), (plain.0, plain.1));
+        let eve = date(2026, 12, 31);
+        let plain = run(eve, time(15, 0, 0));
+        assert_eq!(run(eve, time(23, 59, 0)), plain);
+        // A repdigit minute, on a day the world is not told.
+        assert_eq!(run(None, time(12, 34, 0)), run(None, time(15, 0, 0)));
+        assert!(crate::theme::countdown(time(23, 59, 0), eve, true));
+        assert!(crate::theme::repdigit_minute(time(12, 34, 0), true));
     }
 
     #[test]
