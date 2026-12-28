@@ -1195,8 +1195,9 @@ impl World {
     pub fn set_date(&mut self, date: Option<LocalDate>) {
         let on = crate::theme::reversed_day(date, self.surprises);
         self.set_reversed(on);
-        // The first date the world knows is not a change of the date: the
-        // pace of Monday is that of the day at once (plan 0016, D-4).
+        // A date given while the world knows none (at the start, or after
+        // `None`) is not a change of the date: the pace of Monday is that of
+        // the day at once (plan 0016, D-4).
         let first = self.date.is_none();
         self.date = date;
         if first {
@@ -3317,8 +3318,16 @@ mod tests {
         assert_eq!(run(eve, time(23, 59, 0)), plain);
         // A repdigit minute, on a day the world is not told.
         assert_eq!(run(None, time(12, 34, 0)), run(None, time(15, 0, 0)));
-        assert!(crate::theme::countdown(time(23, 59, 0), eve, true));
-        assert!(crate::theme::repdigit_minute(time(12, 34, 0), true));
+        let params = timers(20, ClockMode::Timer);
+        assert!(crate::theme::countdown(
+            time(23, 59, 0),
+            eve,
+            params.seasonal
+        ));
+        assert!(crate::theme::repdigit_minute(
+            time(12, 34, 0),
+            params.surprises
+        ));
     }
 
     #[test]
