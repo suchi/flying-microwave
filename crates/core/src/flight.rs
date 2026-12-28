@@ -133,8 +133,8 @@ const DOLLY: f32 = 3.0;
 const DOLLY_EDGE: f32 = 4.0;
 /// How far the camera goes back during a pull-back, and in how many seconds
 /// (plan 0016, D-8).
-const PULL: f32 = 2.0;
-const PULL_EDGE: f32 = 4.0;
+const PULL: f32 = 1.0;
+const PULL_EDGE: f32 = 6.0;
 /// E-09: how many times a minute a microwave crosses the preview on
 /// average, and its speed factor (plan 0016, D-9).
 const HELLO_RATE: f32 = 1.0;
@@ -239,7 +239,7 @@ const SHOWS: [(ShowKind, f32, f32); 12] = [
     (ShowKind::Dolly, 1.0 / 8.0, 12.0),
     (ShowKind::Align, 1.0 / 8.0, 10.0),
     (ShowKind::Formation, 1.0 / 10.0, 0.0),
-    (ShowKind::PullBack, 1.0 / 10.0, 12.0),
+    (ShowKind::PullBack, 1.0 / 10.0, 16.0),
 ];
 
 /// The running show and how far it is.
@@ -3312,11 +3312,13 @@ mod tests {
             at_show(w, ShowKind::PullBack, t);
             z(w)
         };
-        // Back by 2 over 4 seconds, held 4 and back in 4 (plan 0016, D-8).
-        for (a, b) in at(&mut w, 6.0).iter().zip(&before) {
-            assert!((b - a - PULL).abs() < 1e-4, "{a} {b}");
+        // Back by 1 over 6 seconds, held 4 and back in 6 (plan 0016, D-8).
+        for t in [6.0, 8.0, 10.0] {
+            for (a, b) in at(&mut w, t).iter().zip(&before) {
+                assert!((b - a - PULL).abs() < 1e-4, "{t}: {a} {b}");
+            }
         }
-        for t in [2.0, 10.0] {
+        for t in [3.0, 13.0] {
             for (a, b) in at(&mut w, t).iter().zip(&before) {
                 assert!(b - a > 0.0 && b - a < PULL, "{t}: {a} {b}");
             }
@@ -3324,13 +3326,13 @@ mod tests {
         for (a, b) in at(&mut w, 0.0).iter().zip(&before) {
             assert!((a - b).abs() < 1e-6);
         }
-        assert_eq!(PULL, 2.0);
+        assert_eq!((PULL, PULL_EDGE), (1.0, 6.0));
         assert!(!ShowKind::PullBack.is_surprise());
         let (_, rate, seconds) = SHOWS.iter().find(|s| s.0 == ShowKind::PullBack).unwrap();
-        assert_eq!((*rate, *seconds), (1.0 / 10.0, 12.0));
+        assert_eq!((*rate, *seconds), (1.0 / 10.0, 16.0));
         let mut w = show_world(233);
         w.start_show(ShowKind::PullBack);
-        run_steps(&mut w, STEPS_PER_SECOND * 13);
+        run_steps(&mut w, STEPS_PER_SECOND * 17);
         assert!(w.show.is_none());
         assert_eq!(kept(&w), before.len());
     }
@@ -3344,7 +3346,7 @@ mod tests {
         // Past the left edge of the view, but still seen from farther back.
         let mut f = flyer_at(Vec3::new(-(hx + wide_x) / 2.0, 0.0, -depth), 1.0);
         assert!(w.gone(&f, DIRECTION));
-        at_show(&mut w, ShowKind::PullBack, 6.0);
+        at_show(&mut w, ShowKind::PullBack, 8.0);
         assert!(!w.gone(&f, DIRECTION));
         f.position.x = -wide_x - 0.01;
         assert!(w.gone(&f, DIRECTION));
@@ -3366,7 +3368,7 @@ mod tests {
         let draws = |pull: bool| {
             let mut w = show_world(241);
             if pull {
-                at_show(&mut w, ShowKind::PullBack, 6.0);
+                at_show(&mut w, ShowKind::PullBack, 8.0);
             }
             let n = w.flyers.len();
             for _ in 0..300 {
@@ -3376,6 +3378,88 @@ mod tests {
             w.rng.next_u64()
         };
         assert_eq!(draws(true), draws(false));
+    }
+
+    /// The flyers drawn in the view: those in the band along its top and
+    /// right, `band` of its half width and half height wide, and those
+    /// inside it.
+    fn drawn_in_bands(w: &World, band: f32) -> (u32, u32) {
+        let (mut outer, mut inner) = (0, 0);
+        for i in w.instances() {
+            let depth = -i.position.z;
+            let u = i.position.x / (depth * w.tan_x);
+            let v = i.position.y / (depth * w.tan_y);
+            if u.abs() > 1.0 || v.abs() > 1.0 {
+                continue;
+            }
+            if u > 1.0 - band || v > 1.0 - band {
+                outer += 1;
+            } else {
+                inner += 1;
+            }
+        }
+        (outer, inner)
+    }
+
+    #[test]
+    fn a_pull_back_keeps_the_flyers_spread_over_the_view() {
+        // Plan 0016, D-8: the band the camera brings into the view along the
+        // top and the right is not left empty, and the view inside it does
+        // not thin out after the camera returns. The flyers drawn in each,
+        // over every two seconds from the start of the show until ten
+        // seconds after it, against the ten seconds before it.
+        let band = 0.1;
+        let (_, _, seconds) = *SHOWS.iter().find(|s| s.0 == ShowKind::PullBack).unwrap();
+        let windows = (seconds as usize + 10) / 2;
+        let mut before = [0.0f32; 2];
+        let mut during = vec![[0.0f32; 2]; windows];
+        let count = |w: &World, into: &mut [f32; 2], seconds: u32| {
+            let (outer, inner) = drawn_in_bands(w, band);
+            into[0] += outer as f32 / seconds as f32;
+            into[1] += inner as f32 / seconds as f32;
+        };
+        for seed in [251, 257, 263, 269] {
+            let mut w = World::new(
+                seed,
+                ASPECT,
+                SimParams {
+                    count: 300,
+                    food_count: 100,
+                    ..SimParams::default()
+                },
+                Style::Tumbling,
+            );
+            w.next_show = u32::MAX;
+            run_steps(&mut w, STEPS_PER_SECOND * 30);
+            for _ in 0..10 * 4 {
+                run_steps(&mut w, STEPS_PER_SECOND / 4);
+                count(&w, &mut before, 10 * 4);
+            }
+            w.start_show(ShowKind::PullBack);
+            for window in &mut during {
+                for _ in 0..2 * 4 {
+                    for _ in 0..STEPS_PER_SECOND / 4 {
+                        run_steps(&mut w, 1);
+                        // No other show after it.
+                        if w.show.is_none() {
+                            w.next_show = u32::MAX;
+                        }
+                    }
+                    count(&w, window, 2 * 4);
+                }
+            }
+            assert!(w.show.is_none());
+        }
+        let least = |k: usize| {
+            during
+                .iter()
+                .map(|window| window[k] / before[k])
+                .fold(f32::INFINITY, f32::min)
+        };
+        let (outer, inner) = (least(0), least(1));
+        assert!(outer > 0.85, "the band, {outer} of before");
+        assert!(inner > 0.9, "inside, {inner} of before");
+        assert!(before[0] > 50.0 && before[1] > 500.0, "{before:?}");
     }
 
     /// A world of the preview whose own shows never start.
