@@ -65,8 +65,9 @@ impl Default for Extras {
 /// The `[theme]` table: seasonal themes (plan 0011, F-03).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Theme {
-    /// `theme.seasonal`: the themes of some days (`core::theme`); off, every
-    /// day looks the same.
+    /// `theme.seasonal`: the themes of the seasons, of some days of the year
+    /// and of the time of day and the weekday (`core::theme`, plan 0016,
+    /// D-10); off, none of them happens.
     pub seasonal: bool,
 }
 
