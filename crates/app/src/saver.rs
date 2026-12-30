@@ -981,6 +981,7 @@ impl SaverApp {
             // the time since it was last advanced.
             Some(shared) if w.monitor.is_some() => {
                 shared.world.set_date(Some(date));
+                shared.world.set_time(local);
                 if let Some(last) = shared.last {
                     shared.world.advance(now.saturating_duration_since(last));
                 }
@@ -989,6 +990,7 @@ impl SaverApp {
             }
             _ => {
                 w.world.set_date(Some(date));
+                w.world.set_time(local);
                 if let Some(last) = w.last_frame {
                     w.world.advance(now - last);
                 }

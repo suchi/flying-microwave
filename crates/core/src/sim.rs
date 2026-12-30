@@ -45,6 +45,12 @@ pub struct SimParams {
     pub clock_mode: ClockMode,
     /// `extras.surprises`: the rare surprises of plan 0014 (D-1).
     pub surprises: bool,
+    /// `theme.seasonal`: the themes of some days and of the time of day and
+    /// the weekday (plan 0011; plan 0016, D-10).
+    pub seasonal: bool,
+    /// Whether the world is drawn in the preview of the settings dialog
+    /// (`/p`; plan 0016, D-1).
+    pub preview: bool,
 }
 
 impl Default for SimParams {
@@ -57,6 +63,8 @@ impl Default for SimParams {
             clock_enabled: true,
             clock_mode: ClockMode::Mixed,
             surprises: true,
+            seasonal: true,
+            preview: false,
         }
     }
 }
@@ -75,5 +83,7 @@ mod tests {
         assert!(p.clock_enabled);
         assert_eq!(p.clock_mode, ClockMode::Mixed);
         assert!(p.surprises);
+        assert!(p.seasonal);
+        assert!(!p.preview);
     }
 }

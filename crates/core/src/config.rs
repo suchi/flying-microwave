@@ -65,8 +65,9 @@ impl Default for Extras {
 /// The `[theme]` table: seasonal themes (plan 0011, F-03).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Theme {
-    /// `theme.seasonal`: the themes of some days (`core::theme`); off, every
-    /// day looks the same.
+    /// `theme.seasonal`: the themes of the seasons, of some days of the year
+    /// and of the time of day and the weekday (`core::theme`, plan 0016,
+    /// D-10); off, none of them happens.
     pub seasonal: bool,
 }
 
@@ -291,6 +292,8 @@ impl Config {
             clock_enabled: self.clock.enabled,
             clock_mode: self.clock.mode,
             surprises: self.extras.surprises,
+            seasonal: self.theme.seasonal,
+            preview: false,
         }
     }
 }
@@ -1262,7 +1265,8 @@ mod tests {
         let c = config(
             "[flight]\ncount = 20\nspeed = 2.5\nscale = 0.5\nfood_count = 7\n\
              [clock]\nenabled = false\nmode = \"timer\"\n\
-             [extras]\nsurprises = false",
+             [extras]\nsurprises = false\n\
+             [theme]\nseasonal = false",
         );
         assert_eq!(
             c.sim_params(),
@@ -1274,6 +1278,8 @@ mod tests {
                 clock_enabled: false,
                 clock_mode: ClockMode::Timer,
                 surprises: false,
+                seasonal: false,
+                preview: false,
             }
         );
         assert_eq!(Config::default().sim_params(), SimParams::default());

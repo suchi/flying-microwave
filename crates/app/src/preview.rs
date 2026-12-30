@@ -119,7 +119,11 @@ pub fn run(parent: u64) -> i32 {
         window: None,
         world: None,
         aspect: 1.0,
-        params: config.sim_params(),
+        // E-09 happens only in the preview (plan 0016, D-1 and D-9).
+        params: SimParams {
+            preview: true,
+            ..config.sim_params()
+        },
         style: config.flight.style,
         clock: config.clock,
         background: config.background,
@@ -267,6 +271,7 @@ impl PreviewApp {
             return;
         }
         world.set_date(Some(date));
+        world.set_time(local);
         if let Some(last) = self.last_frame {
             world.advance(now - last);
         }

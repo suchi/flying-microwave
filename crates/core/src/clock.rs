@@ -89,6 +89,56 @@ pub struct LocalDate {
     pub day: u8,
 }
 
+/// A day of the week.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Weekday {
+    Monday,
+    Tuesday,
+    Wednesday,
+    Thursday,
+    Friday,
+    Saturday,
+    Sunday,
+}
+
+/// The weekday of `date` in the Gregorian calendar (plan 0016, D-2), or
+/// none for a date that does not exist (such as February 29 of a common
+/// year), which the system should never give.
+pub fn weekday(date: LocalDate) -> Option<Weekday> {
+    let LocalDate { year, month, day } = date;
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days_in_month = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if !(1..=days_in_month).contains(&day) {
+        return None;
+    }
+    // Days since 1970-01-01 (a Thursday), counting the years from March so
+    // that the leap day is the last day of a year (H. Hinnant,
+    // "chrono-Compatible Low-Level Date Algorithms", days_from_civil).
+    let (month, day) = (i64::from(month), i64::from(day));
+    let y = i64::from(year) - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    const FROM_THURSDAY: [Weekday; 7] = [
+        Weekday::Thursday,
+        Weekday::Friday,
+        Weekday::Saturday,
+        Weekday::Sunday,
+        Weekday::Monday,
+        Weekday::Tuesday,
+        Weekday::Wednesday,
+    ];
+    Some(FROM_THURSDAY[days.rem_euclid(7) as usize])
+}
+
 /// Number of digits on the display.
 pub const DIGITS: u32 = 4;
 /// Segments of one digit: a (top), b (upper right), c (lower right),
@@ -177,6 +227,25 @@ pub fn year_mask(year: u16) -> u32 {
     let mut mask = 0;
     for (digit, value) in (0..).zip(shown) {
         mask |= u32::from(DIGIT_SEGMENTS[usize::from(value)]) << segment_bit(digit, 0);
+    }
+    mask
+}
+
+/// The lit segments for the number `n` on the right digits, without leading
+/// zeros, the colon or the PM dot (the seconds left of plan 0016, D-7), or
+/// nothing lit for more than four digits.
+pub(crate) fn number_mask(n: u32) -> u32 {
+    if n > 9999 {
+        return 0;
+    }
+    let mut mask = 0;
+    let mut rest = n;
+    for digit in (0..DIGITS).rev() {
+        mask |= u32::from(DIGIT_SEGMENTS[(rest % 10) as usize]) << segment_bit(digit, 0);
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
     }
     mask
 }
@@ -280,6 +349,60 @@ pub const HOT_MASK: u32 = (H as u32) << segment_bit(1, 0)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn weekdays_of_known_dates() {
+        let on = |year, month, day| weekday(LocalDate { year, month, day });
+        assert_eq!(on(1970, 1, 1), Some(Weekday::Thursday));
+        assert_eq!(on(2000, 1, 1), Some(Weekday::Saturday));
+        assert_eq!(on(2000, 2, 29), Some(Weekday::Tuesday));
+        assert_eq!(on(2024, 2, 29), Some(Weekday::Thursday));
+        assert_eq!(on(2026, 12, 27), Some(Weekday::Sunday));
+        assert_eq!(on(2026, 12, 28), Some(Weekday::Monday));
+        assert_eq!(on(2027, 1, 1), Some(Weekday::Friday));
+        assert_eq!(on(2027, 3, 1), Some(Weekday::Monday));
+        assert_eq!(on(2100, 3, 1), Some(Weekday::Monday));
+        // Seven days later is the same weekday, across months and years.
+        assert_eq!(on(2026, 12, 25), Some(Weekday::Friday));
+        assert_eq!(on(2027, 1, 1), on(2026, 12, 25));
+    }
+
+    #[test]
+    fn dates_the_system_should_never_give_have_no_weekday() {
+        let on = |year, month, day| weekday(LocalDate { year, month, day });
+        assert_eq!(on(2027, 0, 1), None);
+        assert_eq!(on(2027, 13, 1), None);
+        assert_eq!(on(2027, 1, 0), None);
+        assert_eq!(on(2027, 1, 32), None);
+        assert_eq!(on(2027, 2, 29), None);
+        assert_eq!(on(2027, 4, 31), None);
+        assert_eq!(on(2028, 2, 29), Some(Weekday::Tuesday));
+        assert_eq!(on(2027, 255, 255), None);
+    }
+
+    #[test]
+    fn numbers_are_lit_on_the_right_digits_without_leading_zeros() {
+        let segments = |mask: u32, digit| (mask >> segment_bit(digit, 0)) & 0x7f;
+        let d = |n: usize| u32::from(DIGIT_SEGMENTS[n]);
+        assert_eq!(
+            [0, 1, 2, 3].map(|k| segments(number_mask(60), k)),
+            [0, 0, d(6), d(0)]
+        );
+        assert_eq!(
+            [0, 1, 2, 3].map(|k| segments(number_mask(1), k)),
+            [0, 0, 0, d(1)]
+        );
+        assert_eq!(
+            [0, 1, 2, 3].map(|k| segments(number_mask(0), k)),
+            [0, 0, 0, d(0)]
+        );
+        assert_eq!(
+            [0, 1, 2, 3].map(|k| segments(number_mask(2027), k)),
+            [d(2), d(0), d(2), d(7)]
+        );
+        assert_eq!(number_mask(10_000), 0);
+        assert_eq!(number_mask(60) & (1 << COLON_BIT | 1 << PM_BIT), 0);
+    }
 
     #[test]
     fn chn_is_lit_on_the_three_right_digits() {

@@ -27,7 +27,7 @@ use std::time::Duration;
 
 use std::f32::consts::FRAC_PI_2;
 
-use crate::clock::{ClockMode, Led, LocalDate};
+use crate::clock::{ClockMode, Led, LocalDate, LocalTime, Weekday};
 use crate::rng::Rng;
 use crate::sim::{MAX_ELAPSED, SimParams, TIME_STEP};
 use crate::space::{Mat4, Quat, Vec3};
@@ -131,6 +131,14 @@ const MIRROR_EDGE: f32 = 2.0;
 /// (plan 0015, D-1).
 const DOLLY: f32 = 3.0;
 const DOLLY_EDGE: f32 = 4.0;
+/// How far the camera goes back during a pull-back, and in how many seconds
+/// (plan 0016, D-8).
+const PULL: f32 = 1.0;
+const PULL_EDGE: f32 = 6.0;
+/// E-09: how many times a minute a microwave crosses the preview on
+/// average, and its speed factor (plan 0016, D-9).
+const HELLO_RATE: f32 = 1.0;
+const HELLO_SPEED: f32 = 0.5;
 /// Seconds an alignment takes to turn the flyers in and out (plan 0015,
 /// D-1).
 const ALIGN_EDGE: f32 = 2.0;
@@ -152,6 +160,17 @@ const GREET_NEAR: f32 = 3.0;
 const GREET_DEPTH: f32 = 3.0;
 const GREET_STEPS: u32 = 2 * STEPS_PER_SECOND;
 const GREET_COOL_STEPS: u32 = 20 * STEPS_PER_SECOND;
+/// T-15: how fast everything flies on a Monday, and in how many seconds the
+/// pace turns when the date changes (plan 0016, D-4).
+const MONDAY_PACE: f32 = 0.85;
+const MONDAY_EDGE: f32 = 2.0;
+/// T-07: after how many steps of the simulation everything keeps warm, in
+/// how many seconds it turns, and how fast and how bright it is then (plan
+/// 0016, D-5).
+const WARM_AFTER_STEPS: u32 = 2 * 60 * 60 * STEPS_PER_SECOND;
+const WARM_EDGE: f32 = 30.0;
+const WARM_PACE: f32 = 0.8;
+const WARM_LIGHT: f32 = 0.85;
 
 /// A show of plan 0014: something that happens to the whole view for a
 /// while, one at a time (D-3).
@@ -182,6 +201,8 @@ enum ShowKind {
     Align,
     /// E-04 (plan 0015): five microwaves pass in a V.
     Formation,
+    /// O-26, the rest (plan 0016): the camera goes back and returns.
+    PullBack,
 }
 
 impl ShowKind {
@@ -206,7 +227,7 @@ impl ShowKind {
 /// Each show, how often it comes (times a minute on average) and how long
 /// it lasts in seconds; 0 brings flyers and lasts until they have crossed
 /// the view (plan 0014, D-2 and D-3).
-const SHOWS: [(ShowKind, f32, f32); 11] = [
+const SHOWS: [(ShowKind, f32, f32); 12] = [
     (ShowKind::Reverse, 1.0 / 12.0, 4.0),
     (ShowKind::Chn, 1.0 / 8.0, 2.0),
     (ShowKind::FoodLine, 1.0 / 6.0, 0.0),
@@ -218,6 +239,7 @@ const SHOWS: [(ShowKind, f32, f32); 11] = [
     (ShowKind::Dolly, 1.0 / 8.0, 12.0),
     (ShowKind::Align, 1.0 / 8.0, 10.0),
     (ShowKind::Formation, 1.0 / 10.0, 0.0),
+    (ShowKind::PullBack, 1.0 / 10.0, 16.0),
 ];
 
 /// The running show and how far it is.
@@ -341,6 +363,38 @@ fn shape_and_color(pick: u64) -> (Shape, u8) {
     (shape, colors[((pick / 6) % colors.len() as u64) as usize])
 }
 
+/// The weights of the kinds of food in [`Food::ALL`] (bento, popcorn, mug
+/// and bun) at the local time `time` of `date` (plan 0016, D-3): one each,
+/// but the mug in the morning, the bento at noon and the bun at night weigh
+/// 3, and on a Friday night the popcorn weighs 4 instead (T-03 and T-08).
+/// Without `theme.seasonal` or the time, one each (D-10).
+fn food_weights(time: Option<LocalTime>, date: Option<LocalDate>, seasonal: bool) -> [u64; 4] {
+    let Some(t) = time.filter(|_| seasonal) else {
+        return [1, 1, 1, 1];
+    };
+    let friday = date.and_then(crate::clock::weekday) == Some(Weekday::Friday);
+    match t.hour {
+        5..=9 => [1, 1, 3, 1],
+        11..=13 => [3, 1, 1, 1],
+        18..=23 if friday => [1, 4, 1, 1],
+        18..=23 => [1, 1, 1, 3],
+        _ => [1, 1, 1, 1],
+    }
+}
+
+/// The food of one random draw `pick` by the `weights` of [`Food::ALL`]: with
+/// one each, the food of `pick % 4`, as before plan 0016 (N-02).
+fn food_of(pick: u64, weights: [u64; 4]) -> Food {
+    let mut u = pick % weights.iter().sum::<u64>();
+    for (food, weight) in Food::ALL.into_iter().zip(weights) {
+        if u < weight {
+            return food;
+        }
+        u -= weight;
+    }
+    Food::Bun
+}
+
 /// Where and how to draw one flyer, interpolated for the current frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FlyerInstance {
@@ -452,6 +506,9 @@ struct Flyer {
     /// fixed when the alignment starts or the flyer appears, so that the
     /// turn never jumps (plan 0015, O-17).
     align_sign: f32,
+    /// E-09: crosses the preview and shows `HI` until it leaves (plan
+    /// 0016, D-9).
+    hello: bool,
 }
 
 /// The LED display of a flyer, counted in steps.
@@ -513,6 +570,21 @@ pub struct World {
     reversed: bool,
     /// The heading: 1 forward, -1 reversed; it turns around smoothly.
     heading: f32,
+    /// `theme.seasonal` (plan 0016, D-10).
+    seasonal: bool,
+    /// The local date and time the caller told last (plan 0016, D-1).
+    date: Option<LocalDate>,
+    time: Option<LocalTime>,
+    /// The pace of Monday, from [`MONDAY_PACE`] to 1 (T-15), and how far
+    /// everything keeps warm, from 0 to 1 (T-07).
+    monday: f32,
+    warm: f32,
+    /// Steps since the world was created (T-07).
+    age: u32,
+    /// Whether the world is drawn in the preview, and the steps until a
+    /// microwave crosses it next (plan 0016, E-09).
+    preview: bool,
+    next_hello: u32,
 }
 
 impl World {
@@ -557,8 +629,21 @@ impl World {
             next_show: 0,
             reversed: false,
             heading: 1.0,
+            seasonal: params.seasonal,
+            date: None,
+            time: None,
+            monday: 1.0,
+            warm: 0.0,
+            age: 0,
+            preview: params.preview,
+            next_hello: 0,
         };
         world.next_show = world.show_gap();
+        // Only the preview draws it, so that the shows elsewhere are drawn
+        // as before.
+        if world.preview {
+            world.next_hello = world.hello_gap();
+        }
         // Start in the state the respawn keeps (see `respawn`): depths spread
         // evenly over the range, flyers spread evenly over the view.
         let food = (0..params.count)
@@ -595,12 +680,18 @@ impl World {
         // O-26: the camera comes closer, so everything is drawn nearer; the
         // flyers themselves stay where they are (plan 0015, D-1).
         let dolly = DOLLY * self.ramp_of(ShowKind::Dolly, DOLLY_EDGE);
+        // The rest of O-26: the camera goes back (plan 0016, D-8).
+        let pull = self.pull();
         let align = self.ramp_of(ShowKind::Align, ALIGN_EDGE);
+        // T-10 and T-05: every lit display shows the clock, whose mask the
+        // caller makes; the timers run on beneath (plan 0016, D-6 and D-7).
+        let clock = crate::theme::repdigit_minute(self.time, self.surprises)
+            || crate::theme::countdown(self.time, self.date, self.seasonal);
         let mut out = Vec::with_capacity(self.flyers.len());
         for f in &self.flyers {
             let instance = {
                 let mut position = f.prev_position + (f.position - f.prev_position).scale(alpha);
-                position.z += dolly;
+                position.z += dolly - pull;
                 let orientation = match self.style {
                     Style::Tumbling => {
                         let own = spun(f, alpha);
@@ -614,7 +705,11 @@ impl World {
                     Style::Level => toward(position) * level,
                 };
                 let chn = self.show.is_some_and(|s| s.kind == ShowKind::Chn);
-                let led = if chn && f.display != Display::Off {
+                let led = if f.hello {
+                    Led::Hi
+                } else if clock && f.display != Display::Off {
+                    Led::Clock
+                } else if chn && f.display != Display::Off {
                     Led::Chn
                 } else if f.greet > 0 {
                     Led::Hi
@@ -664,7 +759,9 @@ impl World {
     /// it.
     fn step(&mut self) {
         let dt = TIME_STEP.as_secs_f32();
+        self.run_pace(dt);
         self.run_shows(dt);
+        self.run_hello();
         // Where food bursts out this step: the position and the velocity of
         // each microwave whose timer reached zero.
         let mut bursts = Vec::new();
@@ -858,8 +955,11 @@ impl World {
     /// left the view through a side it moves toward: through the left when
     /// it moves left (or not at all), the right when it moves right, and so
     /// for the bottom and the top.
+    ///
+    /// While the camera is pulled back, the view is that of a flyer farther
+    /// by the pull (plan 0016, D-8).
     fn outside_moving(&self, p: Vec3, size: f32, moving: Vec3) -> bool {
-        let (hx, hy) = self.extents(-p.z, size);
+        let (hx, hy) = self.extents(-p.z + self.pull(), size);
         let x = if moving.x > 0.0 { p.x > hx } else { p.x < -hx };
         let y = if moving.y > 0.0 { p.y > hy } else { p.y < -hy };
         x || y
@@ -946,7 +1046,9 @@ impl World {
                 break depth;
             }
         };
-        let (hx, hy) = self.half_extents(depth);
+        // The depth is drawn as before; the flyer enters from outside the
+        // view seen from where the camera is pulled back to (plan 0016, D-8).
+        let (hx, hy) = self.extents(depth + self.pull(), 1.0);
         let top = 2.0 * hx;
         let right = 2.0 * hy;
         let u = self.rng.range_f32(0.0, top + 2.0 * right);
@@ -1012,8 +1114,9 @@ impl World {
         let pick = rng.next_u64() >> 32;
         let (shape, color) = shape_and_color(pick);
         let (kind, shape) = if food {
-            let food = Food::ALL[(pick % Food::ALL.len() as u64) as usize];
-            (Kind::Food(food), Shape::Standard)
+            // The same draw, mapped by the time of day (plan 0016, N-02).
+            let weights = food_weights(self.time, self.date, self.seasonal);
+            (Kind::Food(food_of(pick, weights)), Shape::Standard)
         } else {
             (Kind::Microwave, shape)
         };
@@ -1071,6 +1174,7 @@ impl World {
             lag_steps: 0,
             hot,
             align_sign,
+            hello: false,
         }
     }
 
@@ -1091,6 +1195,21 @@ impl World {
     pub fn set_date(&mut self, date: Option<LocalDate>) {
         let on = crate::theme::reversed_day(date, self.surprises);
         self.set_reversed(on);
+        // A date given while the world knows none (at the start, or after
+        // `None`) is not a change of the date: the pace of Monday is that of
+        // the day at once (plan 0016, D-4).
+        let first = self.date.is_none();
+        self.date = date;
+        if first {
+            self.monday = self.monday_target();
+        }
+    }
+
+    /// Tells the world the local time of day, with [`World::set_date`]
+    /// before it is advanced (plan 0016, D-1): the food that appears
+    /// follows the time of day and the weekday (T-03 and T-08).
+    pub fn set_time(&mut self, time: Option<LocalTime>) {
+        self.time = time;
     }
 
     /// Asks for the reversed day or not; it also needs `extras.surprises`.
@@ -1098,10 +1217,47 @@ impl World {
         self.reversed = on;
     }
 
+    /// Turns the pace of Monday toward the date and keeps warm after two
+    /// hours, once a step (plan 0016, D-4 and D-5), with `theme.seasonal`.
+    fn run_pace(&mut self, dt: f32) {
+        self.age = self.age.saturating_add(1);
+        let target = self.monday_target();
+        let turn = (1.0 - MONDAY_PACE) / MONDAY_EDGE * dt;
+        self.monday = if self.monday < target {
+            (self.monday + turn).min(target)
+        } else {
+            (self.monday - turn).max(target)
+        };
+        if self.seasonal && self.age >= WARM_AFTER_STEPS {
+            self.warm = (self.warm + dt / WARM_EDGE).min(1.0);
+        }
+    }
+
+    /// The pace of Monday for the date: [`MONDAY_PACE`] on a Monday with
+    /// `theme.seasonal`, else 1 (plan 0016, D-4).
+    fn monday_target(&self) -> f32 {
+        let monday =
+            self.seasonal && self.date.and_then(crate::clock::weekday) == Some(Weekday::Monday);
+        if monday { MONDAY_PACE } else { 1.0 }
+    }
+
+    /// How fast everything flies against its own speed: slower on a Monday
+    /// and when it keeps warm, the two multiplied (plan 0016, D-5).
+    fn pace(&self) -> f32 {
+        self.monday * (1.0 - (1.0 - WARM_PACE) * self.warm)
+    }
+
     /// How much light falls on the bodies and the food, from 0 to 1: below
-    /// 1 during a silhouette (O-28). Callers multiply the light of the time
-    /// of day by it.
+    /// 1 during a silhouette (O-28) and when everything keeps warm (plan
+    /// 0016, T-07), the two multiplied. Callers multiply the light of the
+    /// time of day by it; the light inside and the LEDs stay as they are.
     pub fn light(&self) -> f32 {
+        let warm = 1.0 - (1.0 - WARM_LIGHT) * self.warm;
+        warm * self.silhouette()
+    }
+
+    /// The light of a silhouette (O-28), 1 when none runs.
+    fn silhouette(&self) -> f32 {
         let Some(show) = self.show.filter(|s| s.kind == ShowKind::Silhouette) else {
             return 1.0;
         };
@@ -1162,7 +1318,7 @@ impl World {
             // O-28: left for right, turned over smoothly (plan 0015, D-1).
             v.x *= 1.0 - 2.0 * self.ramp_of(ShowKind::Mirror, MIRROR_EDGE);
         }
-        Vec3::new(v.x * cos - v.y * sin, v.x * sin + v.y * cos, v.z).scale(sign)
+        Vec3::new(v.x * cos - v.y * sin, v.x * sin + v.y * cos, v.z).scale(sign * self.pace())
     }
 
     /// `v` of `f` turned toward its circle while an orbit runs.
@@ -1184,6 +1340,51 @@ impl World {
             }
         }
         v
+    }
+
+    /// E-09: in the preview, now and then one microwave crosses the middle
+    /// of the view slowly, showing `HI` (plan 0016, D-9). Not one of the
+    /// shows, so it may come during one; one at a time. A hidden surprise:
+    /// only with `extras.surprises`, and with a lit display.
+    fn run_hello(&mut self) {
+        if !(self.preview && self.surprises && self.clock.is_some()) {
+            return;
+        }
+        if self.next_hello > 0 {
+            self.next_hello -= 1;
+            return;
+        }
+        if self.flyers.iter().any(|f| f.hello) {
+            return;
+        }
+        let depth = (DEPTH_RANGE.0 + DEPTH_RANGE.1) / 2.0;
+        let (hx, _) = self.extents(depth + self.pull(), 1.0);
+        let back = if self.motion().0 < 0.0 { -1.0 } else { 1.0 };
+        let mut f = self.spawn_extra(Vec3::new(back * hx, 0.0, -depth), false);
+        if f.shape == Shape::Dial {
+            // The dial shape has no LED.
+            f.shape = Shape::Standard;
+            f.color = Shape::Standard.colors()[0];
+        }
+        f.velocity = Vec3::new(-self.speed * HELLO_SPEED, 0.0, 0.0);
+        // The clock, so that no timer bursts food out of it.
+        f.display = Display::Clock;
+        f.hot = false;
+        f.hello = true;
+        self.flyers.push(f);
+        self.next_hello = self.hello_gap();
+    }
+
+    /// Steps until the next crossing of the preview: uniform up to twice
+    /// the average gap, as [`World::show_gap`].
+    fn hello_gap(&mut self) -> u32 {
+        let mean = 60.0 * STEPS_PER_SECOND as f32 / HELLO_RATE;
+        self.events.range_f32(0.0, 2.0 * mean) as u32
+    }
+
+    /// How far the camera is pulled back now (plan 0016, D-8).
+    fn pull(&self) -> f32 {
+        PULL * self.ramp_of(ShowKind::PullBack, PULL_EDGE)
     }
 
     /// [`Show::ramp`] of the running show if it is `kind`, else 0.
@@ -1651,6 +1852,7 @@ mod tests {
             lag_steps: 0,
             hot: false,
             align_sign: 1.0,
+            hello: false,
         }
     }
 
@@ -2789,6 +2991,608 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(looks(true), looks(false));
+    }
+
+    // Plan 0016.
+
+    fn date(year: u16, month: u8, day: u8) -> Option<LocalDate> {
+        Some(LocalDate { year, month, day })
+    }
+
+    fn time(hour: u8, minute: u8, second: u8) -> Option<LocalTime> {
+        Some(LocalTime {
+            hour,
+            minute,
+            second,
+        })
+    }
+
+    /// A Wednesday and a Friday (plan 0016, D-3).
+    const WEDNESDAY: (u16, u8, u8) = (2027, 1, 6);
+    const FRIDAY: (u16, u8, u8) = (2027, 1, 8);
+
+    /// The share of each food in `Food::ALL` among `n` food items drawn by
+    /// `w`, and the next draw of `w.rng` after them.
+    fn food_shares(w: &mut World, n: u32) -> ([f32; 4], u64) {
+        let mut seen = [0u32; 4];
+        for _ in 0..n {
+            let f = w.spawn(Vec3::new(0.0, 0.0, -15.0), true);
+            let Kind::Food(food) = f.kind else {
+                panic!("{f:?}")
+            };
+            seen[Food::ALL.iter().position(|&k| k == food).unwrap()] += 1;
+        }
+        (seen.map(|c| c as f32 / n as f32), w.rng.next_u64())
+    }
+
+    fn timed_world(seasonal: bool, day: (u16, u8, u8), at: Option<LocalTime>) -> World {
+        let mut w = World::new(
+            211,
+            ASPECT,
+            SimParams {
+                seasonal,
+                ..SimParams::default()
+            },
+            Style::Tumbling,
+        );
+        w.next_show = u32::MAX;
+        w.set_date(date(day.0, day.1, day.2));
+        w.set_time(at);
+        w
+    }
+
+    #[test]
+    fn the_food_weights_follow_the_time_of_day_and_friday_night() {
+        // Bento, popcorn, mug and bun (plan 0016, D-3).
+        let weights = |day: (u16, u8, u8), hour, minute| {
+            food_weights(time(hour, minute, 0), date(day.0, day.1, day.2), true)
+        };
+        let plain = [1, 1, 1, 1];
+        let morning = [1, 1, 3, 1];
+        let noon = [3, 1, 1, 1];
+        let night = [1, 1, 1, 3];
+        let friday_night = [1, 4, 1, 1];
+        for (hour, minute, want) in [
+            (0, 0, plain),
+            (4, 59, plain),
+            (5, 0, morning),
+            (9, 59, morning),
+            (10, 0, plain),
+            (10, 59, plain),
+            (11, 0, noon),
+            (13, 59, noon),
+            (14, 0, plain),
+            (17, 59, plain),
+            (18, 0, night),
+            (23, 59, night),
+        ] {
+            assert_eq!(weights(WEDNESDAY, hour, minute), want, "{hour}:{minute}");
+        }
+        assert_eq!(weights(FRIDAY, 18, 0), friday_night);
+        assert_eq!(weights(FRIDAY, 23, 59), friday_night);
+        // Friday morning and noon are as on other days.
+        assert_eq!(weights(FRIDAY, 7, 0), morning);
+        assert_eq!(weights(FRIDAY, 12, 0), noon);
+        // Saturday night is a night as on other days.
+        assert_eq!(weights((2027, 1, 9), 20, 0), night);
+        // No theme without `theme.seasonal`, the time or, for Friday, the
+        // date.
+        let (y, m, d) = WEDNESDAY;
+        assert_eq!(food_weights(time(7, 0, 0), date(y, m, d), false), plain);
+        assert_eq!(food_weights(None, date(y, m, d), true), plain);
+        assert_eq!(food_weights(time(20, 0, 0), None, true), night);
+        assert_eq!(food_weights(time(24, 0, 0), date(y, m, d), true), plain);
+    }
+
+    #[test]
+    fn more_mugs_in_the_morning_bentos_at_noon_and_buns_at_night() {
+        let n = 20_000;
+        for (hour, most) in [(7, Food::Mug), (12, Food::Bento), (20, Food::Bun)] {
+            let mut w = timed_world(true, WEDNESDAY, time(hour, 0, 0));
+            let (shares, _) = food_shares(&mut w, n);
+            for (food, share) in Food::ALL.iter().zip(shares) {
+                let want = if *food == most { 0.5 } else { 1.0 / 6.0 };
+                assert!((share - want).abs() < 0.02, "{hour}: {food:?} {share}");
+            }
+        }
+        // Friday night: popcorn, 4 of 7.
+        let mut w = timed_world(true, FRIDAY, time(21, 0, 0));
+        let (shares, _) = food_shares(&mut w, n);
+        assert!((shares[1] - 4.0 / 7.0).abs() < 0.02, "{shares:?}");
+    }
+
+    #[test]
+    fn the_time_of_day_does_not_change_the_draws_of_the_flyers() {
+        // N-02: the same draws, only the table that maps them changes.
+        let (plain, after) = food_shares(&mut timed_world(true, WEDNESDAY, None), 2000);
+        for at in [time(7, 0, 0), time(12, 0, 0), time(20, 0, 0)] {
+            let mut w = timed_world(true, FRIDAY, at);
+            let (_, next) = food_shares(&mut w, 2000);
+            assert_eq!(next, after, "{at:?}");
+        }
+        // Outside the times, and with `theme.seasonal` off, the food is the
+        // same as before.
+        let foods = |mut w: World| {
+            (0..500)
+                .map(|_| w.spawn(Vec3::new(0.0, 0.0, -15.0), true).kind)
+                .collect::<Vec<_>>()
+        };
+        let before = foods(timed_world(true, WEDNESDAY, None));
+        assert_eq!(foods(timed_world(true, WEDNESDAY, time(15, 0, 0))), before);
+        assert_eq!(foods(timed_world(false, WEDNESDAY, time(7, 0, 0))), before);
+        assert_eq!(foods(timed_world(false, FRIDAY, time(20, 0, 0))), before);
+        assert!((plain.iter().sum::<f32>() - 1.0).abs() < 1e-4);
+    }
+
+    /// How fast the first flyer of `w` moves now against its own speed.
+    fn pace_of(w: &World) -> f32 {
+        let f = w.flyers[0];
+        w.moving(&f).length() / f.velocity.length()
+    }
+
+    const MONDAY: (u16, u8, u8) = (2026, 12, 28);
+
+    #[test]
+    fn on_monday_everything_flies_a_little_slower_all_day() {
+        // Started on a Monday, it is slower from the start: the first date
+        // the world is told is not a change of the date (plan 0016, D-4).
+        let mut w = timed_world(true, MONDAY, time(9, 0, 0));
+        assert!((pace_of(&w) - 0.85).abs() < 1e-4, "{}", pace_of(&w));
+        run_steps(&mut w, 1);
+        assert!((pace_of(&w) - 0.85).abs() < 1e-4, "{}", pace_of(&w));
+        run_steps(&mut w, STEPS_PER_SECOND);
+        assert!((pace_of(&w) - 0.85).abs() < 1e-4, "{}", pace_of(&w));
+        w.set_time(time(23, 59, 59));
+        run_steps(&mut w, STEPS_PER_SECOND);
+        assert!((pace_of(&w) - 0.85).abs() < 1e-4);
+        // The next day it turns back in two seconds.
+        w.set_date(date(2026, 12, 29));
+        w.set_time(time(0, 0, 0));
+        run_steps(&mut w, STEPS_PER_SECOND);
+        let back = pace_of(&w);
+        assert!(back > 0.85 + 0.01 && back < 1.0 - 0.01, "{back}");
+        run_steps(&mut w, STEPS_PER_SECOND);
+        assert!((pace_of(&w) - 1.0).abs() < 1e-4);
+        // From a Sunday into a Monday, it turns smoothly over two seconds.
+        let mut w = timed_world(true, (2026, 12, 27), time(23, 59, 59));
+        run_steps(&mut w, STEPS_PER_SECOND);
+        assert!((pace_of(&w) - 1.0).abs() < 1e-6, "{}", pace_of(&w));
+        w.set_date(date(MONDAY.0, MONDAY.1, MONDAY.2));
+        w.set_time(time(0, 0, 0));
+        run_steps(&mut w, STEPS_PER_SECOND);
+        let half = pace_of(&w);
+        assert!(half < 1.0 - 0.01 && half > 0.85 + 0.01, "{half}");
+        run_steps(&mut w, STEPS_PER_SECOND);
+        assert!((pace_of(&w) - 0.85).abs() < 1e-4, "{}", pace_of(&w));
+        // Not on other days, nor with `theme.seasonal` off (D-10).
+        for (seasonal, day) in [(true, WEDNESDAY), (true, FRIDAY), (false, MONDAY)] {
+            let mut w = timed_world(seasonal, day, time(12, 0, 0));
+            run_steps(&mut w, STEPS_PER_SECOND * 3);
+            assert!((pace_of(&w) - 1.0).abs() < 1e-6, "{seasonal} {day:?}");
+        }
+    }
+
+    #[test]
+    fn after_two_hours_everything_keeps_warm() {
+        let mut w = timed_world(true, WEDNESDAY, time(12, 0, 0));
+        // Just before two hours.
+        w.age = WARM_AFTER_STEPS - STEPS_PER_SECOND;
+        run_steps(&mut w, STEPS_PER_SECOND - 1);
+        assert_eq!((pace_of(&w), w.light()), (1.0, 1.0));
+        // Then it turns over 30 seconds (plan 0016, D-5).
+        run_steps(&mut w, STEPS_PER_SECOND * 15);
+        let (pace, light) = (pace_of(&w), w.light());
+        assert!(pace < 0.99 && pace > 0.81, "{pace}");
+        assert!(light < 0.99 && light > 0.86, "{light}");
+        run_steps(&mut w, STEPS_PER_SECOND * 16);
+        assert!((pace_of(&w) - 0.8).abs() < 1e-4, "{}", pace_of(&w));
+        assert!((w.light() - 0.85).abs() < 1e-4, "{}", w.light());
+        // It stays warm.
+        run_steps(&mut w, STEPS_PER_SECOND * 60);
+        assert!((pace_of(&w) - 0.8).abs() < 1e-4);
+        // A silhouette darkens it further.
+        w.start_show(ShowKind::Silhouette);
+        run_steps(&mut w, STEPS_PER_SECOND * 5);
+        assert!((w.light() - 0.85 * SILHOUETTE_LIGHT).abs() < 1e-4);
+        // On a Monday the two multiply.
+        let mut w = timed_world(true, MONDAY, time(12, 0, 0));
+        w.age = WARM_AFTER_STEPS;
+        run_steps(&mut w, STEPS_PER_SECOND * 31);
+        assert!((pace_of(&w) - 0.85 * 0.8).abs() < 1e-4, "{}", pace_of(&w));
+        // Not with `theme.seasonal` off (D-10).
+        let mut w = timed_world(false, WEDNESDAY, time(12, 0, 0));
+        w.age = WARM_AFTER_STEPS;
+        run_steps(&mut w, STEPS_PER_SECOND * 31);
+        assert_eq!((pace_of(&w), w.light()), (1.0, 1.0));
+    }
+
+    #[test]
+    fn two_hours_are_counted_in_steps_of_the_simulation() {
+        assert_eq!(WARM_AFTER_STEPS, 2 * 60 * 60 * STEPS_PER_SECOND);
+        let mut w = timed_world(true, WEDNESDAY, time(12, 0, 0));
+        run_steps(&mut w, 10);
+        assert_eq!(w.age, 10);
+    }
+
+    /// What the microwaves with a lit display show, in a world of timers
+    /// and clocks at `at` on `day`.
+    fn lit_leds(
+        seasonal: bool,
+        surprises: bool,
+        day: (u16, u8, u8),
+        at: Option<LocalTime>,
+    ) -> Vec<Led> {
+        let mut w = World::new(
+            223,
+            ASPECT,
+            SimParams {
+                seasonal,
+                surprises,
+                ..timers(100, ClockMode::Mixed)
+            },
+            Style::Tumbling,
+        );
+        w.next_show = u32::MAX;
+        w.set_date(date(day.0, day.1, day.2));
+        w.set_time(at);
+        w.step();
+        w.instances()
+            .iter()
+            .filter(|i| i.kind == Kind::Microwave && i.shape != Shape::Dial)
+            .map(|i| i.led)
+            .collect()
+    }
+
+    #[test]
+    fn in_a_repdigit_minute_every_lit_led_shows_the_time() {
+        let before = lit_leds(true, true, WEDNESDAY, time(11, 10, 59));
+        assert!(before.iter().any(|l| matches!(l, Led::Timer { .. })));
+        for at in [
+            time(11, 11, 0),
+            time(22, 22, 30),
+            time(12, 34, 59),
+            time(23, 45, 0),
+        ] {
+            let leds = lit_leds(true, true, WEDNESDAY, at);
+            assert!(leds.iter().all(|&l| l == Led::Clock), "{at:?}");
+            assert_eq!(leds.len(), before.len());
+        }
+        // A hidden surprise: not without `extras.surprises` (D-10), but
+        // whatever `theme.seasonal` is.
+        let off = lit_leds(true, false, WEDNESDAY, time(11, 11, 0));
+        assert!(off.iter().any(|l| matches!(l, Led::Timer { .. })));
+        let seasonal_off = lit_leds(false, true, WEDNESDAY, time(11, 11, 0));
+        assert!(seasonal_off.iter().all(|&l| l == Led::Clock));
+        // Over `Chn`, `HI` and `HOT` too.
+        let mut f = flyer_at(Vec3::new(0.0, 0.0, -15.0), 0.01);
+        f.hot = true;
+        let mut w = world_with(227, Style::Tumbling, f);
+        w.next_show = u32::MAX;
+        w.set_time(time(22, 22, 0));
+        assert_eq!(w.instances()[0].led, Led::Clock);
+        w.flyers[0].hot = false;
+        w.flyers[0].greet = GREET_STEPS;
+        assert_eq!(w.instances()[0].led, Led::Clock);
+        w.start_show(ShowKind::Chn);
+        assert_eq!(w.instances()[0].led, Led::Clock);
+        w.set_time(time(22, 23, 0));
+        assert_eq!(w.instances()[0].led, Led::Chn);
+    }
+
+    #[test]
+    fn in_the_countdown_every_lit_led_shows_the_clock() {
+        // The clock shows the seconds left and then `End` (theme::clock_mask).
+        for (day, at) in [
+            ((2026, 12, 31), time(23, 59, 0)),
+            ((2027, 1, 1), time(0, 0, 4)),
+        ] {
+            let leds = lit_leds(true, true, day, at);
+            assert!(leds.iter().all(|&l| l == Led::Clock), "{at:?}");
+            // Not without `theme.seasonal` (D-10), even with the surprises.
+            let off = lit_leds(false, true, day, at);
+            assert!(off.iter().any(|l| matches!(l, Led::Timer { .. })), "{at:?}");
+        }
+        let after = lit_leds(true, true, (2027, 1, 1), time(0, 0, 5));
+        assert!(after.iter().any(|l| matches!(l, Led::Timer { .. })));
+    }
+
+    #[test]
+    fn the_timers_run_on_beneath_the_time() {
+        // D-6 and D-7: the same timers and the same draws as without it.
+        let run = |day: Option<LocalDate>, at: Option<LocalTime>| {
+            let mut w = World::new(229, ASPECT, timers(20, ClockMode::Timer), Style::Tumbling);
+            w.next_show = u32::MAX;
+            w.set_date(day);
+            w.set_time(at);
+            run_steps(&mut w, STEPS_PER_SECOND * 20);
+            let displays: Vec<Display> = w.flyers.iter().map(|f| f.display).collect();
+            (
+                displays,
+                w.flyers.len(),
+                w.rng.next_u64(),
+                w.events.next_u64(),
+            )
+        };
+        let eve = date(2026, 12, 31);
+        let plain = run(eve, time(15, 0, 0));
+        assert_eq!(run(eve, time(23, 59, 0)), plain);
+        // A repdigit minute, on a day the world is not told.
+        assert_eq!(run(None, time(12, 34, 0)), run(None, time(15, 0, 0)));
+        let params = timers(20, ClockMode::Timer);
+        assert!(crate::theme::countdown(
+            time(23, 59, 0),
+            eve,
+            params.seasonal
+        ));
+        assert!(crate::theme::repdigit_minute(
+            time(12, 34, 0),
+            params.surprises
+        ));
+    }
+
+    #[test]
+    fn a_pull_back_takes_the_camera_back_and_returns_without_moving_the_flyers() {
+        let mut w = show_world(233);
+        let z = |w: &World| {
+            w.instances()
+                .iter()
+                .map(|i| i.position.z)
+                .collect::<Vec<_>>()
+        };
+        let before = z(&w);
+        let at = |w: &mut World, t: f32| {
+            at_show(w, ShowKind::PullBack, t);
+            z(w)
+        };
+        // Back by 1 over 6 seconds, held 4 and back in 6 (plan 0016, D-8).
+        for t in [6.0, 8.0, 10.0] {
+            for (a, b) in at(&mut w, t).iter().zip(&before) {
+                assert!((b - a - PULL).abs() < 1e-4, "{t}: {a} {b}");
+            }
+        }
+        for t in [3.0, 13.0] {
+            for (a, b) in at(&mut w, t).iter().zip(&before) {
+                assert!(b - a > 0.0 && b - a < PULL, "{t}: {a} {b}");
+            }
+        }
+        for (a, b) in at(&mut w, 0.0).iter().zip(&before) {
+            assert!((a - b).abs() < 1e-6);
+        }
+        assert_eq!((PULL, PULL_EDGE), (1.0, 6.0));
+        assert!(!ShowKind::PullBack.is_surprise());
+        let (_, rate, seconds) = SHOWS.iter().find(|s| s.0 == ShowKind::PullBack).unwrap();
+        assert_eq!((*rate, *seconds), (1.0 / 10.0, 16.0));
+        let mut w = show_world(233);
+        w.start_show(ShowKind::PullBack);
+        run_steps(&mut w, STEPS_PER_SECOND * 17);
+        assert!(w.show.is_none());
+        assert_eq!(kept(&w), before.len());
+    }
+
+    #[test]
+    fn a_pull_back_widens_the_view_where_flyers_leave_and_enter() {
+        let mut w = show_world(239);
+        let depth = 15.0;
+        let (hx, hy) = w.extents(depth, 1.0);
+        let (wide_x, wide_y) = w.extents(depth + PULL, 1.0);
+        // Past the left edge of the view, but still seen from farther back.
+        let mut f = flyer_at(Vec3::new(-(hx + wide_x) / 2.0, 0.0, -depth), 1.0);
+        assert!(w.gone(&f, DIRECTION));
+        at_show(&mut w, ShowKind::PullBack, 8.0);
+        assert!(!w.gone(&f, DIRECTION));
+        f.position.x = -wide_x - 0.01;
+        assert!(w.gone(&f, DIRECTION));
+        // Flyers come back from outside the wider view.
+        let n = w.flyers.len();
+        for _ in 0..200 {
+            let f = w.respawn(false);
+            let (ex, ey) = w.extents(-f.position.z + PULL, 1.0);
+            let top = (f.position.y - ey).abs() < 1e-3;
+            let right = (f.position.x - ex).abs() < 1e-3;
+            assert!(top || right, "{:?}", f.position);
+            w.flyers.truncate(n);
+        }
+        assert!(wide_x > hx && wide_y > hy);
+    }
+
+    #[test]
+    fn a_pull_back_does_not_change_the_draws_of_the_flyers() {
+        let draws = |pull: bool| {
+            let mut w = show_world(241);
+            if pull {
+                at_show(&mut w, ShowKind::PullBack, 8.0);
+            }
+            let n = w.flyers.len();
+            for _ in 0..300 {
+                w.respawn(false);
+                w.flyers.truncate(n);
+            }
+            w.rng.next_u64()
+        };
+        assert_eq!(draws(true), draws(false));
+    }
+
+    /// The flyers drawn in the view: those in the band along its top and
+    /// right, `band` of its half width and half height wide, and those
+    /// inside it.
+    fn drawn_in_bands(w: &World, band: f32) -> (u32, u32) {
+        let (mut outer, mut inner) = (0, 0);
+        for i in w.instances() {
+            let depth = -i.position.z;
+            let u = i.position.x / (depth * w.tan_x);
+            let v = i.position.y / (depth * w.tan_y);
+            if u.abs() > 1.0 || v.abs() > 1.0 {
+                continue;
+            }
+            if u > 1.0 - band || v > 1.0 - band {
+                outer += 1;
+            } else {
+                inner += 1;
+            }
+        }
+        (outer, inner)
+    }
+
+    #[test]
+    fn a_pull_back_keeps_the_flyers_spread_over_the_view() {
+        // Plan 0016, D-8: the band the camera brings into the view along the
+        // top and the right is not left empty, and the view inside it does
+        // not thin out after the camera returns. The flyers drawn in each,
+        // over every two seconds from the start of the show until ten
+        // seconds after it, against the ten seconds before it.
+        let band = 0.1;
+        let (_, _, seconds) = *SHOWS.iter().find(|s| s.0 == ShowKind::PullBack).unwrap();
+        let windows = (seconds as usize + 10) / 2;
+        let mut before = [0.0f32; 2];
+        let mut during = vec![[0.0f32; 2]; windows];
+        let count = |w: &World, into: &mut [f32; 2], seconds: u32| {
+            let (outer, inner) = drawn_in_bands(w, band);
+            into[0] += outer as f32 / seconds as f32;
+            into[1] += inner as f32 / seconds as f32;
+        };
+        for seed in [251, 257, 263, 269] {
+            let mut w = World::new(
+                seed,
+                ASPECT,
+                SimParams {
+                    count: 300,
+                    food_count: 100,
+                    ..SimParams::default()
+                },
+                Style::Tumbling,
+            );
+            w.next_show = u32::MAX;
+            run_steps(&mut w, STEPS_PER_SECOND * 30);
+            for _ in 0..10 * 4 {
+                run_steps(&mut w, STEPS_PER_SECOND / 4);
+                count(&w, &mut before, 10 * 4);
+            }
+            w.start_show(ShowKind::PullBack);
+            for window in &mut during {
+                for _ in 0..2 * 4 {
+                    for _ in 0..STEPS_PER_SECOND / 4 {
+                        run_steps(&mut w, 1);
+                        // No other show after it.
+                        if w.show.is_none() {
+                            w.next_show = u32::MAX;
+                        }
+                    }
+                    count(&w, window, 2 * 4);
+                }
+            }
+            assert!(w.show.is_none());
+        }
+        let least = |k: usize| {
+            during
+                .iter()
+                .map(|window| window[k] / before[k])
+                .fold(f32::INFINITY, f32::min)
+        };
+        let (outer, inner) = (least(0), least(1));
+        assert!(outer > 0.85, "the band, {outer} of before");
+        assert!(inner > 0.9, "inside, {inner} of before");
+        assert!(before[0] > 50.0 && before[1] > 500.0, "{before:?}");
+    }
+
+    /// A world of the preview whose own shows never start.
+    fn preview_world(seed: u64, params: SimParams) -> World {
+        let mut w = World::new(
+            seed,
+            ASPECT,
+            SimParams {
+                preview: true,
+                ..params
+            },
+            Style::Tumbling,
+        );
+        w.next_show = u32::MAX;
+        w
+    }
+
+    fn hellos(w: &World) -> Vec<Flyer> {
+        w.flyers.iter().filter(|f| f.hello).copied().collect()
+    }
+
+    #[test]
+    fn in_the_preview_a_microwave_crosses_the_middle_slowly_saying_hi() {
+        let mut w = preview_world(251, SimParams::default());
+        w.next_hello = 0;
+        w.step();
+        let h = hellos(&w);
+        assert_eq!(h.len(), 1);
+        let f = h[0];
+        assert!(f.temporary && !f.show && f.kind == Kind::Microwave);
+        assert_ne!(f.shape, Shape::Dial);
+        // At the height of the middle, half the speed, across (D-9).
+        let depth = (DEPTH_RANGE.0 + DEPTH_RANGE.1) / 2.0;
+        assert_eq!((f.position.y, f.position.z), (0.0, -depth));
+        assert!(close(f.velocity, Vec3::new(-0.5 * w.speed, 0.0, 0.0), 1e-5));
+        let (hx, _) = w.extents(depth, 1.0);
+        assert!(f.position.x > hx - 0.1, "{:?}", f.position);
+        // It says `HI` while it is in the view, then it is gone.
+        let mut steps = 0;
+        while !hellos(&w).is_empty() {
+            let i = w.flyers.iter().position(|f| f.hello).unwrap();
+            assert_eq!(w.instances()[i].led, Led::Hi);
+            w.step();
+            steps += 1;
+            assert!(steps < STEPS_PER_SECOND * 60, "{steps}");
+        }
+        let width = 2.0 * hx / (0.5 * w.speed);
+        let seconds = steps as f32 / STEPS_PER_SECOND as f32;
+        assert!((seconds - width).abs() < 1.0, "{seconds} {width}");
+        // Over a running show too: it is not one of the shows.
+        let mut w = preview_world(251, SimParams::default());
+        w.start_show(ShowKind::Dolly);
+        w.next_hello = 0;
+        w.step();
+        assert_eq!(hellos(&w).len(), 1);
+        assert_eq!(w.show.map(|s| s.kind), Some(ShowKind::Dolly));
+    }
+
+    #[test]
+    fn the_preview_has_one_crossing_a_minute_on_average() {
+        let mut w = preview_world(257, SimParams::default());
+        let mut came = 0;
+        let mut most = 0;
+        let mut before = 0;
+        for _ in 0..STEPS_PER_SECOND * 60 * 60 {
+            w.step();
+            let now = hellos(&w).len();
+            if now > before {
+                came += 1;
+            }
+            most = most.max(now);
+            before = now;
+        }
+        // One at a time; about one a minute, waiting while one crosses.
+        assert_eq!(most, 1);
+        assert!((35..75).contains(&came), "{came}");
+    }
+
+    #[test]
+    fn the_crossing_needs_the_preview_the_surprises_and_a_lit_clock() {
+        let never = |mut w: World| {
+            for _ in 0..STEPS_PER_SECOND * 60 * 10 {
+                w.step();
+                assert!(hellos(&w).is_empty());
+            }
+        };
+        never(show_world(263));
+        never(preview_world(
+            263,
+            SimParams {
+                surprises: false,
+                ..SimParams::default()
+            },
+        ));
+        never(preview_world(
+            263,
+            SimParams {
+                clock_enabled: false,
+                ..SimParams::default()
+            },
+        ));
     }
 
     #[test]

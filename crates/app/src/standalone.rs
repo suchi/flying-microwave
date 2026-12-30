@@ -369,6 +369,7 @@ impl StandaloneApp {
             return;
         }
         world.set_date(Some(date));
+        world.set_time(local);
         if let Some(last) = self.last_frame {
             world.advance(now - last);
         }
